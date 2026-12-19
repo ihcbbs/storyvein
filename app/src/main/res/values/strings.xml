@@ -1399,6 +1399,14 @@
 
     <!-- AI 阅读记忆、追赶与对话 -->
     <string name="ai_memory_title">AI 阅读记忆</string>
+    <string name="ai_bottom_entry">AI</string>
+    <string name="ai_bottom_entry_desc">AI 阅读记忆。长按打开 AI 对话</string>
+    <string name="ai_memory_nav_progress">进度</string>
+    <string name="ai_memory_nav_summary">概述</string>
+    <string name="ai_memory_nav_facts">事实</string>
+    <string name="ai_memory_nav_characters">人物</string>
+    <string name="ai_memory_nav_relations">关系</string>
+    <string name="ai_memory_nav_locations">地点</string>
     <string name="ai_menu_memory">AI 阅读记忆</string>
     <string name="ai_chat_title">和 AI 聊这本书</string>
     <string name="ai_menu_chat">和 AI 聊这本书</string>

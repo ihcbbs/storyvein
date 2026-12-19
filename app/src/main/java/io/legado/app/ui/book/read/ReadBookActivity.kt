@@ -978,7 +978,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
     }
 
-    private fun openAiMemory() {
+    override fun openAiMemory() {
         val book = ReadBook.book ?: return
         startActivity(
             Intent(this, AiMemoryActivity::class.java)
@@ -987,7 +987,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         )
     }
 
-    private fun openAiChat() {
+    override fun openAiChat() {
         val book = ReadBook.book ?: return
         startActivity(
             Intent(this, AiChatActivity::class.java)

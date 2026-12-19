@@ -12,9 +12,77 @@
         android:layout_height="wrap_content"
         app:title="@string/ai_memory_title" />
 
-    <ScrollView
+    <HorizontalScrollView
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/background"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/nav_progress"
+                style="@style/AiMemoryNavChip"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/ai_memory_nav_progress" />
+
+            <TextView
+                android:id="@+id/nav_summary"
+                style="@style/AiMemoryNavChip"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/ai_memory_nav_summary" />
+
+            <TextView
+                android:id="@+id/nav_facts"
+                style="@style/AiMemoryNavChip"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/ai_memory_nav_facts" />
+
+            <TextView
+                android:id="@+id/nav_characters"
+                style="@style/AiMemoryNavChip"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/ai_memory_nav_characters" />
+
+            <TextView
+                android:id="@+id/nav_relations"
+                style="@style/AiMemoryNavChip"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/ai_memory_nav_relations" />
+
+            <TextView
+                android:id="@+id/nav_locations"
+                style="@style/AiMemoryNavChip"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/ai_memory_nav_locations" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <ScrollView
+        android:id="@+id/scroll_memory"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:fillViewport="true">
 
         <LinearLayout
@@ -43,6 +111,7 @@
                 android:textSize="14sp" />
 
             <LinearLayout
+                android:id="@+id/ll_catchup_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
@@ -111,6 +180,7 @@
                 android:textColor="@color/primaryText" />
 
             <TextView
+                android:id="@+id/tv_summary_heading"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
@@ -130,6 +200,7 @@
                 android:textSize="15sp" />
 
             <TextView
+                android:id="@+id/tv_facts_heading"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
@@ -149,6 +220,7 @@
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/tv_characters_heading"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
@@ -168,6 +240,7 @@
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/tv_relations_heading"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
@@ -194,6 +267,7 @@
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/tv_locations_heading"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"

@@ -8,15 +8,14 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.ai.AiCatchupManager
-import io.legado.app.ai.AiMemoryCharacter
 import io.legado.app.ai.AiMemoryCodec
 import io.legado.app.ai.AiMemoryDocument
-import io.legado.app.ai.AiMemoryLocation
-import io.legado.app.ai.AiMemoryRelationship
+import io.legado.app.ai.AiMemoryFormatter
 import io.legado.app.base.BaseActivity
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.AiCatchupState
 import io.legado.app.databinding.ActivityAiMemoryBinding
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.CancellationException
@@ -45,6 +44,12 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         binding.btnPause.setOnClickListener { pauseCatchup() }
         binding.btnChat.setOnClickListener { openChat() }
         binding.btnReset.setOnClickListener { confirmReset() }
+        binding.navProgress.setOnClickListener { scrollToAnchor(binding.llCatchupCard) }
+        binding.navSummary.setOnClickListener { scrollToAnchor(binding.tvSummaryHeading) }
+        binding.navFacts.setOnClickListener { scrollToAnchor(binding.tvFactsHeading) }
+        binding.navCharacters.setOnClickListener { scrollToAnchor(binding.tvCharactersHeading) }
+        binding.navRelations.setOnClickListener { scrollToAnchor(binding.tvRelationsHeading) }
+        binding.navLocations.setOnClickListener { scrollToAnchor(binding.tvLocationsHeading) }
     }
 
     override fun onResume() {
@@ -111,14 +116,22 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         binding.tvFacts.text = if (document.keyFacts.isEmpty()) {
             getString(R.string.ai_memory_empty_facts)
         } else {
-            document.keyFacts.joinToString("\n") { "• $it" }
+            AiMemoryFormatter.formatFacts(document.keyFacts)
         }
-        binding.tvCharacters.text = formatCharacters(document.characters)
-        binding.tvLocations.text = formatLocations(document.locations)
+        binding.tvCharacters.text = if (document.characters.isEmpty()) {
+            getString(R.string.ai_memory_empty_characters)
+        } else {
+            AiMemoryFormatter.formatCharacters(document.characters)
+        }
+        binding.tvLocations.text = if (document.locations.isEmpty()) {
+            getString(R.string.ai_memory_empty_locations)
+        } else {
+            AiMemoryFormatter.formatLocations(document.locations)
+        }
         binding.tvRelations.text = if (document.relationships.isEmpty()) {
             getString(R.string.ai_memory_empty_relations)
         } else {
-            formatRelationships(document.relationships)
+            AiMemoryFormatter.formatRelationships(document.relationships)
         }
         if (document.relationships.isEmpty()) {
             binding.graphRelationships.isVisible = false
@@ -205,54 +218,10 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             .coerceIn(0, 100)
     }
 
-    private fun formatCharacters(items: List<AiMemoryCharacter>): String {
-        if (items.isEmpty()) return getString(R.string.ai_memory_empty_characters)
-        return items.joinToString("\n\n") { character ->
-            val meta = listOfNotNull(
-                character.role.takeIf { it.isNotBlank() }?.let { "身份：$it" },
-                character.aliases.take(4).joinToString("、").takeIf { it.isNotBlank() }
-                    ?.let { "别名：$it" },
-                character.status.takeIf { it.isNotBlank() }?.let { "状态：$it" },
-                character.faction.takeIf { it.isNotBlank() }?.let { "势力：$it" },
-                character.location.takeIf { it.isNotBlank() }?.let { "位置：$it" }
-            ).joinToString("；")
-            buildString {
-                append("• ").append(character.name)
-                if (meta.isNotBlank()) append("（").append(meta).append("）")
-                if (character.description.isNotBlank()) {
-                    append("\n  ").append(character.description)
-                }
-            }
-        }
-    }
-
-    private fun formatRelationships(items: List<AiMemoryRelationship>): String =
-        items.joinToString("\n") { relation ->
-            val details = listOfNotNull(
-                relation.description.takeIf { it.isNotBlank() },
-                relation.status.takeIf { it.isNotBlank() }?.let { "状态：$it" }
-            ).joinToString("；")
-            buildString {
-                append("• ").append(relation.from).append(" · ")
-                    .append(relation.type).append(" · ").append(relation.to)
-                if (details.isNotBlank()) append("：").append(details)
-            }
-        }
-
-    private fun formatLocations(items: List<AiMemoryLocation>): String {
-        if (items.isEmpty()) return getString(R.string.ai_memory_empty_locations)
-        return items.joinToString("\n\n") { location ->
-            val meta = listOfNotNull(
-                location.kind.takeIf { it.isNotBlank() }?.let { "类型：$it" },
-                location.parent.takeIf { it.isNotBlank() }?.let { "上级地点：$it" }
-            ).joinToString("；")
-            buildString {
-                append("• ").append(location.name)
-                if (meta.isNotBlank()) append("（").append(meta).append("）")
-                if (location.description.isNotBlank()) {
-                    append("\n  ").append(location.description)
-                }
-            }
+    private fun scrollToAnchor(target: View) {
+        binding.scrollMemory.post {
+            val offset = (target.top - 8.dpToPx()).coerceAtLeast(0)
+            binding.scrollMemory.smoothScrollTo(0, offset)
         }
     }
 

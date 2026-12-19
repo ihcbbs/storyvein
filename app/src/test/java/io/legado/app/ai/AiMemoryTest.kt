@@ -100,4 +100,53 @@ class AiMemoryTest {
         assertTrue(plain.contains("第二段"))
         assertTrue(!plain.contains("<"))
     }
+
+    @Test
+    fun memoryPromptAsksForConciseStructuredUpdates() {
+        val prompt = AiMemoryRepository.MEMORY_SYSTEM_PROMPT
+        assertTrue(prompt.contains("严格只输出一个 JSON 对象"))
+        assertTrue(prompt.contains("80～200 字"))
+        assertTrue(prompt.contains("最多 3 句"))
+        assertTrue(prompt.contains("直接出场"))
+        assertTrue(prompt.contains("通常 0～4 条"))
+        assertTrue(prompt.contains("不要为了凑数输出"))
+        assertTrue(prompt.contains("更新后的已读剧情概述"))
+    }
+
+    @Test
+    fun formatterUsesDistinctLinesForMetadata() {
+        val character = AiMemoryCharacter(
+            name = "顾言",
+            aliases = listOf("沈明远"),
+            role = "旧书铺店主",
+            status = "承认身份",
+            description = "实为修钟匠学徒。"
+        )
+        assertEquals(
+            "• 顾言\n  身份：旧书铺店主\n  别名：沈明远\n  状态：承认身份\n  简介：实为修钟匠学徒。",
+            AiMemoryFormatter.formatCharacters(listOf(character))
+        )
+        val relation = AiMemoryRelationship(
+            from = "顾言",
+            to = "林舟",
+            type = "合作请求",
+            description = "请林舟找回钟面。",
+            status = "已约定"
+        )
+        assertEquals(
+            "• 顾言 与 林舟：合作请求\n  说明：请林舟找回钟面。\n  状态：已约定",
+            AiMemoryFormatter.formatRelationships(listOf(relation))
+        )
+        val location = AiMemoryLocation(
+            name = "旧钟楼顶层",
+            kind = "建筑内",
+            parent = "旧钟楼",
+            description = "窗边有怀表。"
+        )
+        assertEquals(
+            "• 旧钟楼顶层\n  类型：建筑内\n  上级地点：旧钟楼\n  说明：窗边有怀表。",
+            AiMemoryFormatter.formatLocations(listOf(location))
+        )
+        assertEquals("• A\n• B", AiMemoryFormatter.formatFacts(listOf("A", "B")))
+    }
 }

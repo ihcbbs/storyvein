@@ -220,6 +220,8 @@ class ReadMenu @JvmOverloads constructor(
         tvCatalog.setTextColor(textColor)
         ivReadAloud.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvReadAloud.setTextColor(textColor)
+        ivAi.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
+        tvAi.setTextColor(textColor)
         ivFont.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvFont.setTextColor(textColor)
         ivSetting.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
@@ -587,6 +589,17 @@ class ReadMenu @JvmOverloads constructor(
                 callBack.showReadAloudDialog()
             }
         }
+        //AI 阅读助手：点按打开结构化阅读记忆，长按打开自由对话
+        llAi.onClick {
+            runMenuOut {
+                callBack.openAiMemory()
+            }
+        }
+        llAi.onLongClick {
+            runMenuOut {
+                callBack.openAiChat()
+            }
+        }
         //界面
         llFont.setOnClickListener {
             runMenuOut {
@@ -686,6 +699,8 @@ class ReadMenu @JvmOverloads constructor(
         fun showReadAloudDialog()
         fun upSystemUiVisibility()
         fun onClickReadAloud()
+        fun openAiMemory()
+        fun openAiChat()
         fun showHelp()
         fun showLogin()
         fun payAction()

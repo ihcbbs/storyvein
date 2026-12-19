@@ -12,6 +12,8 @@ AI 阅读助手在 `legado-E` 的原生 Android 客户端内实现，不嵌入�
 - 按已读进度逐章整理的 AI 追赶任务，支持暂停、继续、失败重试和跳过无正文章节。
 - 人物关系图谱和文字关系列表。
 - 多轮自由对话；对话按书保存在本机。
+- 阅读菜单底栏的 AI 快捷入口，点按打开结构化记忆，长按打开自由对话。
+- 记忆页顶部固定的快速跳转目录，以及按字段分行的清晰展示格式。
 
 所有自动整理和对话上下文都只涉及已读范围：AI 追赶的目标章是当前阅读章节，对话包含结构化记忆、当前已读章节节选和最近对话。应用不会主动把阅读进度之后的章节发给模型。模型输出可能错误或遗漏，记忆和回答都应视为辅助信息，不是原文。
 
@@ -55,9 +57,16 @@ keyFacts[]
 5. `AiProtocol` 提取文本、解析章节摘要 JSON 或错误信息。
 6. 成功结果写入 `ai_cache` 并显示。
 
+### 阅读页 AI 入口与记忆页快速跳转
+
+- 阅读菜单底栏由 `view_read_menu.xml` 和 `ReadMenu.kt` 驱动，现在与目录、听书、界面、设置并列显示“AI”按钮。
+- 点按底栏 AI 调用 `ReadMenu.CallBack.openAiMemory()`，打开当前书的 `AiMemoryActivity`；长按调用 `openAiChat()`，打开当前书的 `AiChatActivity`。底栏菜单先播放入场动画，事件触发时先收起菜单，再启动对应页面。
+- 原有的阅读页右上角“AI 总结本章”“AI 阅读记忆”“和 AI 聊这本书”继续保留，底栏入口是补充入口，不替代原菜单。
+- 记忆页标题下方放置 `HorizontalScrollView`，包含“进度、概述、事实、人物、关系、地点”六个固定按钮。点击按钮时，根据目标标题在滚动内容中的位置调用 `smoothScrollTo`，并扣除 8dp 的呼吸空间。
+
 ### AI 追赶
 
-1. 阅读页菜单“AI 阅读记忆”打开 `AiMemoryActivity`。开始追赶前先确认模型已配置。
+1. 点按阅读菜单底栏“AI”或从右上角菜单选择“AI 阅读记忆”打开 `AiMemoryActivity`。开始追赶前先确认模型已配置。
 2. 用户确认后，`AiCatchupManager.start` 读取本书、章节目录和已有记忆。起点是 `processedChapterIndex + 1`，目标是 `book.durChapterIndex` 限制在目录最后一项之内；两者之间的章节数显示在确认对话框中。
 3. 状态先写入 `ai_catchup_state`（`runId` 为本次启动时间），再用 `WorkManager` 的唯一工作名 `legado-ai-catchup-<hash(bookUrl)>` 入队 `AiCatchupWorker`。已有同书任务会被替换，旧 worker 的 `runId` 不再匹配，不能覆盖新状态。
 4. Worker 尝试用 `setForeground` 显示“AI 追赶”通知，然后执行 `AiCatchupRunner.run`。应用清单为 WorkManager 的 `SystemForegroundService` 声明了 `dataSync` 前台服务类型，适配 Android 14+。
@@ -71,9 +80,30 @@ keyFacts[]
 
 `AiCatchupManager` 没有为任务添加网络约束。模拟器中网络显示“已连接但未验证”时，WorkManager 的网络约束会把任务一直挂起；当前实现直接执行任务，由实际请求失败来呈现错误并允许重试。
 
+### 结构化记忆提示词与展示
+
+`AiMemoryRepository` 的系统提示词要求模型在保持 JSON 增量输出的同时，优先保证记忆的可读性：
+
+- `summary` 控制为 80～200 字、最多 3 句，按时间顺序写清起因、关键行动和结果，不逐句复述正文，不写“本章”“这一章”等元话语。
+- 人物只列本章直接出场且对剧情有作用的人，或身份、状态、阵营、位置发生明确变化的人；只被提到但没有新信息的名字不单列。人物说明用一句话写清作用或变化，不重复身份、状态和别名。
+- 人物关系只列本章明确发生、确认或改变的关系，关系类型使用 2～6 个字的稳定称谓；同一对人物、同一种关系不重复，不输出“两人认识”这类无信息量说明。
+- 地点只列本章直接出现且对情节有作用的地点；`parent` 只在上级地点明确时填写。
+- `keyFacts` 只写未被概述充分表达、今后值得记住的短事实，通常 0～4 条，不重复概述、人物简介或关系说明。
+- 人名、地名和关系称谓保持前后一致，别名放进 `aliases`，关系端点和人物字段使用最常用的正式姓名。
+- 没有变化的数据不要重复输出；没有内容的数组返回空数组，不为了凑数输出。`summary` 始终返回更新后的整书已读概述。
+
+`AiMemoryFormatter` 负责记忆页的展示格式：
+
+- 剧情概述保持单段；关键事实使用简单项目符号。
+- 人物以“姓名、身份、别名、状态、势力、位置、简介”为顺序，每个非空字段单独一行。
+- 人物关系显示为“人物甲 与 人物乙：关系类型”，并在下面单独列出“说明”和“状态”。
+- 地点按“名称、类型、上级地点、说明”分行显示。
+
+这样，页面上的结构化内容与模型输出规则保持同一方向：先给概览，再按人物、关系、地点查看细节，避免把多个字段塞进一个长括号里。
+
 ### 自由对话
 
-1. 对话页从阅读页菜单或记忆页进入，按 `bookUrl` 加载 `ai_chat_messages`。
+1. 对话页可从阅读菜单底栏长按 AI、右上角菜单或记忆页进入，按 `bookUrl` 加载 `ai_chat_messages`。
 2. 用户发送消息时，先把用户消息写入数据库并刷新界面，再构造系统上下文：
    - 书名、作者、当前阅读章节和阅读进度；
    - 结构化阅读记忆的 JSON（并标明已整理到第几章）；
@@ -91,7 +121,7 @@ keyFacts[]
 
 - `app/src/main/java/io/legado/app/ai/AiConfigStore.kt`、`AiSecretStore.kt`：模型配置与 AES-256-GCM 密钥存储。
 - `AiProtocol.kt`、`AiClient.kt`、`AiRepository.kt`、`AiTextChunker.kt`：协议、请求、摘要缓存和分段。
-- `AiMemoryModels.kt`、`AiMemoryCodec.kt`、`AiMemoryMerger.kt`、`AiTextSanitizer.kt`：记忆结构、JSON、合并规则和正文净化。
+- `AiMemoryModels.kt`、`AiMemoryCodec.kt`、`AiMemoryMerger.kt`、`AiMemoryFormatter.kt`、`AiTextSanitizer.kt`：记忆结构、JSON、合并规则、展示格式和正文净化。
 - `AiMemoryRepository.kt`：章节正文读取、增量整理、标记跳过和重置数据。
 - `AiCatchupManager.kt`、`AiCatchupRunner.kt`、`AiCatchupWorker.kt`、`AiCatchupNotifications.kt`：WorkManager 追赶、断点状态、前台通知与条件更新。
 - `AiContextBuilder.kt`、`AiChatRepository.kt`：对话上下文、历史裁剪和请求。
@@ -100,7 +130,7 @@ keyFacts[]
 - `ui/ai/AiUiDialogs.kt`：未配置时的统一提示。
 - `data/entities/AiCache.kt`、`AiBookMemory.kt`、`AiCatchupState.kt`、`AiChatEntity.kt` 及对应 DAO。
 - `AppDatabase.kt`：数据库版本 91 和迁移声明。
-- `ReadBookActivity.kt`、`res/menu/book_read.xml`：阅读页的三个 AI 入口。
+- `ReadBookActivity.kt`、`ReadMenu.kt`、`res/menu/book_read.xml`、`res/layout/view_read_menu.xml`：阅读页右上角菜单和底栏 AI 入口。
 
 ## 缓存与数据管理
 
@@ -129,12 +159,12 @@ keyFacts[]
 
 ## 测试与验证
 
-单元测试共 28 个，本轮新增 7 个 AI 测试（`AiMemoryTest` 5 个、`AiContextBuilderTest` 2 个），AI 测试共 20 个：
+单元测试共 30 个，其中 AI 测试 22 个。第二阶段新增 7 个 AI 测试（`AiMemoryTest` 5 个、`AiContextBuilderTest` 2 个）；本轮第三阶段再新增 2 个，分别验证新的提示词要点和记忆展示格式：
 
 - `AiProtocolTest`：请求体、响应文本、服务错误、摘要 JSON、缓存键。
 - `AiTextChunkerTest`：短文本、长文本分段和分段上限。
 - `AiClientTest`：本机一次性 HTTP 服务，覆盖 Authorization、请求体、响应和 401 映射。
-- `AiMemoryTest`：JSON 往返、非法/空更新、人物别名与首次章节、关系合并、未知关系端点补齐、概述保留、事实去重、HTML 清理。
+- `AiMemoryTest`：JSON 往返、非法/空更新、人物别名与首次章节、关系合并、未知关系端点补齐、概述保留、事实去重、HTML 清理、提示词要点的简洁性与范围、人物关系地点的分项排版。
 - `AiContextBuilderTest`：已读上下文、当前章节省略标记、历史裁剪和连续用户消息合并。
 
 2026-12-19 在 Android 16（API 36）x86_64 模拟器中的实测：
@@ -145,6 +175,9 @@ keyFacts[]
 - 已测暂停、继续、完成状态；修复 Android 16 前台服务类型声明后，干净追赶未崩溃。
 - 两轮对话分别发送 2 条和 4 条消息给模型（含系统消息），界面显示两轮问答；强杀进程后记录仍在；清空对话后为空，结构化记忆仍在。
 - 阅读页溢出菜单显示“AI 总结本章”“AI 阅读记忆”“和 AI 聊这本书”，从菜单能打开正确书籍的记忆页和对话页。
+- 第三阶段安装新包后，阅读页底栏同时显示目录、AI、听书、界面、设置五个入口。点按 AI 打开三章测试书的阅读记忆页，长按 AI 打开该书的对话页，两个行为均通过模拟器实测。
+- 记忆页顶部六个快速跳转按钮均能滚动到对应区块；“人物”页按身份、别名、状态、简介分行显示，“人物关系”页按关系和说明分行显示，“地点”页按类型、上级地点、说明分行显示。
+- 重置并重新追赶三章测试书时，模拟模型服务收到 3 次新的整理请求，返回结果正常合并并显示。提示词的新规则已由单元测试检查，运行时也确认未破坏三章追赶链路。
 - 模拟器运行时通过 `adb reverse` 连接本机模拟模型服务，未调用真实第三方模型。真实模型的输出质量和费用取决于用户配置的服务。
 
 构建验证使用 JDK 17、Gradle 8.14.4、Android SDK 36。`apksigner verify --verbose` 通过，APK 使用 Android Debug 证书，v1/v2 签名有效。

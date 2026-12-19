@@ -1,5 +1,18 @@
 <resources>
 
+    <style name="AiMemoryNavChip">
+        <item name="android:background">@drawable/bg_ai_nav_chip</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:textColor">@color/primaryText</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
     //**************************************************************Theme******************************************************************************//
 
     <!-- 亮色主题 -->
