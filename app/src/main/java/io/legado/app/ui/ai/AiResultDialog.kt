@@ -1,0 +1,185 @@
+package io.legado.app.ui.ai
+
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import io.legado.app.R
+import io.legado.app.ai.AiConfigException
+import io.legado.app.ai.AiConfigStore
+import io.legado.app.ai.AiRepository
+import io.legado.app.ai.AiRequestException
+import io.legado.app.ai.AiResult
+import io.legado.app.ai.AiSelectionMode
+import io.legado.app.base.BaseDialogFragment
+import io.legado.app.databinding.DialogAiResultBinding
+import io.legado.app.model.ReadBook
+import io.legado.app.utils.sendToClip
+import io.legado.app.utils.setLayout
+import io.legado.app.utils.toastOnUi
+import io.legado.app.utils.viewbindingdelegate.viewBinding
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
+
+    private val binding by viewBinding(DialogAiResultBinding::bind)
+    private var taskJob: Job? = null
+    private var lastResult: AiResult? = null
+
+    override fun onStart() {
+        super.onStart()
+        setLayout(0.92f, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
+        val task = arguments?.getString(ARG_TASK)
+        binding.tvAiTitle.setText(
+            when (task) {
+                TASK_CHAPTER -> R.string.ai_chapter_summary_title
+                TASK_EXPLAIN -> R.string.ai_action_explain
+                TASK_SUMMARIZE -> R.string.ai_action_summarize
+                else -> R.string.ai_settings
+            }
+        )
+        binding.btnAiClose.setOnClickListener { dismissAllowingStateLoss() }
+        binding.btnAiCopy.setOnClickListener { copyResult() }
+        binding.btnAiRegenerate.setOnClickListener { load(force = true) }
+        load(force = false)
+    }
+
+    private fun load(force: Boolean) {
+        taskJob?.cancel()
+        lastResult = null
+        binding.pbAiLoading.isVisible = true
+        binding.btnAiCopy.isEnabled = false
+        binding.btnAiRegenerate.isEnabled = false
+        binding.tvAiResult.text = ""
+        binding.tvAiStatus.setText(loadingMessageRes())
+        taskJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val config = AiConfigStore.load()
+                if (!config.isConfigured) {
+                    throw AiConfigException(getString(R.string.ai_not_configured_message))
+                }
+                val result = when (arguments?.getString(ARG_TASK)) {
+                    TASK_CHAPTER -> {
+                        val text = currentChapterText()
+                            ?: throw AiRequestException(getString(R.string.ai_chapter_unavailable))
+                        AiRepository.summarizeChapter(
+                            config = config,
+                            bookUrl = arguments?.getString(ARG_BOOK_URL).orEmpty(),
+                            bookName = arguments?.getString(ARG_BOOK_NAME).orEmpty(),
+                            chapterIndex = arguments?.getInt(ARG_CHAPTER_INDEX) ?: 0,
+                            chapterTitle = arguments?.getString(ARG_CHAPTER_TITLE).orEmpty(),
+                            rawText = text,
+                            force = force
+                        )
+                    }
+
+                    TASK_EXPLAIN, TASK_SUMMARIZE -> AiRepository.processSelection(
+                        config = config,
+                        mode = if (arguments?.getString(ARG_TASK) == TASK_EXPLAIN) {
+                            AiSelectionMode.EXPLAIN
+                        } else {
+                            AiSelectionMode.SUMMARIZE
+                        },
+                        selectedText = arguments?.getString(ARG_SELECTED_TEXT).orEmpty(),
+                        bookUrl = arguments?.getString(ARG_BOOK_URL).orEmpty(),
+                        bookName = arguments?.getString(ARG_BOOK_NAME).orEmpty(),
+                        chapterIndex = arguments?.getInt(ARG_CHAPTER_INDEX) ?: 0,
+                        chapterTitle = arguments?.getString(ARG_CHAPTER_TITLE).orEmpty(),
+                        force = force
+                    )
+
+                    else -> throw AiRequestException(getString(R.string.ai_generic_failed))
+                }
+                lastResult = result
+                binding.tvAiResult.text = result.text
+                binding.tvAiStatus.text = if (result.fromCache) {
+                    getString(R.string.ai_result_from_cache, result.model)
+                } else {
+                    getString(R.string.ai_result_generated, result.model)
+                }
+                binding.btnAiCopy.isEnabled = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                binding.tvAiStatus.setText(R.string.ai_result_failed)
+                binding.tvAiResult.text = e.message ?: getString(R.string.ai_generic_failed)
+            } finally {
+                binding.pbAiLoading.isVisible = false
+                binding.btnAiRegenerate.isEnabled = true
+            }
+        }
+    }
+
+    private fun loadingMessageRes(): Int = when (arguments?.getString(ARG_TASK)) {
+        TASK_CHAPTER -> R.string.ai_chapter_summary_loading
+        TASK_EXPLAIN -> R.string.ai_explain_loading
+        TASK_SUMMARIZE -> R.string.ai_summarize_loading
+        else -> R.string.ai_loading
+    }
+
+    private fun currentChapterText(): String? {
+        val book = ReadBook.book ?: return null
+        val chapter = ReadBook.curTextChapter ?: return null
+        if (book.bookUrl != arguments?.getString(ARG_BOOK_URL)) return null
+        if (chapter.chapter.index != arguments?.getInt(ARG_CHAPTER_INDEX)) return null
+        return chapter.getContent().trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun copyResult() {
+        val result = lastResult ?: return
+        requireContext().sendToClip(result.text)
+        toastOnUi(R.string.ai_copied)
+    }
+
+    companion object {
+        private const val ARG_TASK = "task"
+        private const val ARG_BOOK_URL = "bookUrl"
+        private const val ARG_BOOK_NAME = "bookName"
+        private const val ARG_CHAPTER_INDEX = "chapterIndex"
+        private const val ARG_CHAPTER_TITLE = "chapterTitle"
+        private const val ARG_SELECTED_TEXT = "selectedText"
+
+        private const val TASK_CHAPTER = "chapter_summary"
+        private const val TASK_EXPLAIN = "selection_explain"
+        private const val TASK_SUMMARIZE = "selection_summarize"
+
+        fun newChapterSummary(
+            bookUrl: String,
+            bookName: String,
+            chapterIndex: Int,
+            chapterTitle: String
+        ): AiResultDialog = AiResultDialog().apply {
+            arguments = Bundle().apply {
+                putString(ARG_TASK, TASK_CHAPTER)
+                putString(ARG_BOOK_URL, bookUrl)
+                putString(ARG_BOOK_NAME, bookName)
+                putInt(ARG_CHAPTER_INDEX, chapterIndex)
+                putString(ARG_CHAPTER_TITLE, chapterTitle)
+            }
+        }
+
+        fun newSelection(
+            mode: AiSelectionMode,
+            selectedText: String,
+            bookUrl: String,
+            bookName: String,
+            chapterIndex: Int,
+            chapterTitle: String
+        ): AiResultDialog = AiResultDialog().apply {
+            arguments = Bundle().apply {
+                putString(ARG_TASK, if (mode == AiSelectionMode.EXPLAIN) TASK_EXPLAIN else TASK_SUMMARIZE)
+                putString(ARG_SELECTED_TEXT, selectedText)
+                putString(ARG_BOOK_URL, bookUrl)
+                putString(ARG_BOOK_NAME, bookName)
+                putInt(ARG_CHAPTER_INDEX, chapterIndex)
+                putString(ARG_CHAPTER_TITLE, chapterTitle)
+            }
+        }
+    }
+}

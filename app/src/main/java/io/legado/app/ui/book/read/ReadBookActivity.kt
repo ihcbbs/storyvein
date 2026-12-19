@@ -22,6 +22,8 @@ import androidx.lifecycle.lifecycleScope
 import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
 import io.legado.app.BuildConfig
 import io.legado.app.R
+import io.legado.app.ai.AiConfigStore
+import io.legado.app.ai.AiSelectionMode
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
@@ -70,6 +72,8 @@ import io.legado.app.receiver.NetworkChangedListener
 import io.legado.app.receiver.TimeBatteryReceiver
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.about.AppLogDialog
+import io.legado.app.ui.ai.AiResultDialog
+import io.legado.app.ui.ai.AiSettingsActivity
 import io.legado.app.ui.book.bookmark.BookmarkDialog
 import io.legado.app.ui.book.changesource.ChangeBookSourceDialog
 import io.legado.app.ui.book.changesource.ChangeChapterSourceDialog
@@ -631,6 +635,11 @@ class ReadBookActivity : BaseReadBookActivity(),
 
             R.id.menu_effective_replaces -> showDialogFragment<EffectiveReplacesDialog>()
 
+            R.id.menu_ai_summary -> {
+                showAiChapterSummary()
+                return true
+            }
+
             R.id.menu_help -> showHelp()
         }
         return super.onCompatOptionsItemSelected(item)
@@ -903,8 +912,82 @@ class ReadBookActivity : BaseReadBookActivity(),
                 showDialogFragment(DictDialog(selectedText))
                 return true
             }
+
+            R.id.menu_ai_explain -> {
+                startAiSelection(AiSelectionMode.EXPLAIN)
+                return true
+            }
+
+            R.id.menu_ai_summarize -> {
+                startAiSelection(AiSelectionMode.SUMMARIZE)
+                return true
+            }
         }
         return false
+    }
+
+    private fun ensureAiConfigured(onReady: () -> Unit) {
+        if (!AiConfigStore.isSupported()) {
+            toastOnUi(R.string.ai_unsupported)
+            return
+        }
+        if (AiConfigStore.load().isConfigured) {
+            onReady()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.ai_not_configured_title)
+            .setMessage(R.string.ai_not_configured_message)
+            .setPositiveButton(R.string.ai_go_settings) { _, _ ->
+                startActivity(Intent(this, AiSettingsActivity::class.java))
+            }
+            .setNegativeButton(R.string.ai_cancel, null)
+            .show()
+    }
+
+    private fun showAiChapterSummary() {
+        ensureAiConfigured {
+            val book = ReadBook.book
+            if (book == null) {
+                toastOnUi(R.string.ai_chapter_unavailable)
+                return@ensureAiConfigured
+            }
+            val chapter = ReadBook.curTextChapter
+            if (chapter == null || chapter.getContent().isBlank()) {
+                toastOnUi(R.string.ai_chapter_unavailable)
+                return@ensureAiConfigured
+            }
+            AiResultDialog.newChapterSummary(
+                bookUrl = book.bookUrl,
+                bookName = book.name,
+                chapterIndex = chapter.chapter.index,
+                chapterTitle = chapter.title
+            ).show(supportFragmentManager, "AiResultDialog")
+        }
+    }
+
+    private fun startAiSelection(mode: AiSelectionMode) {
+        val text = selectedText.trim()
+        if (text.isEmpty()) {
+            toastOnUi(R.string.ai_empty_selection)
+            return
+        }
+        if (text.length > 12_000) {
+            toastOnUi(getString(R.string.ai_selection_too_long, text.length))
+            return
+        }
+        ensureAiConfigured {
+            val book = ReadBook.book
+            val chapter = ReadBook.curTextChapter
+            AiResultDialog.newSelection(
+                mode = mode,
+                selectedText = text,
+                bookUrl = book?.bookUrl.orEmpty(),
+                bookName = book?.name.orEmpty(),
+                chapterIndex = chapter?.chapter?.index ?: ReadBook.durChapterIndex,
+                chapterTitle = chapter?.title.orEmpty()
+            ).show(supportFragmentManager, "AiResultDialog")
+        }
     }
 
     /**

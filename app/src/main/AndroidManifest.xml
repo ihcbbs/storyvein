@@ -148,6 +148,10 @@
                 android:resource="@xml/spen_remote_actions" />
         </activity>
 
+        <activity
+            android:name=".ui.ai.AiSettingsActivity"
+            android:exported="false" />
+
         <!-- 阅读漫画界面 -->
         <activity
             android:name=".ui.book.manga.ReadMangaActivity"

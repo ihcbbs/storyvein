@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--App-->
-    <string name="app_name">Legado</string>
+    <string name="app_name">Legado AI</string>
     <string name="app_name_a">Legado·A</string>
     <string name="app_name_s" translatable="false">LegadoPlus</string>
     <string name="receiving_shared_label">Legado·search</string>
@@ -1300,7 +1300,7 @@
     <string name="video_setting">视频设置</string>
     <string name="video_setting_summary">自动播放、全屏播放等配置</string>
     <string name="history">历史记录</string>
-    <string name="app_name_sigma">阅读Sigma</string>
+    <string name="app_name_sigma">阅读 AI</string>
     <string name="about_description_sigma">\u3000\u3000阅读Sigma继承自legado，旨在原版基础上完善和增加功能，欢迎您的加入。</string>
     <string name="contributors_summary_sigma">gedoor、Luoyacheng、Horis和 Xwite 等，详情请在 GitHub 中查看</string>
     <string name="app_share_description_sigma">
@@ -1343,4 +1343,57 @@
     <string name="click_image_way">点击图片方式</string>
     <string name="auto_update_summary">每天自动检查软件是否更新</string>
     <string name="shibboleth">口令</string>
+
+    <!-- AI 阅读助手 -->
+    <string name="ai_settings">AI 阅读助手</string>
+    <string name="ai_settings_summary">配置模型、测试连接、管理 AI 缓存</string>
+    <string name="ai_menu_summary">AI 总结本章</string>
+    <string name="ai_action_explain">AI 解释</string>
+    <string name="ai_action_summarize">AI 总结</string>
+    <string name="ai_settings_intro">填写兼容 OpenAI Chat Completions 的完整接口地址。模型请求由本机直接发送到你填写的服务，不经过本项目服务器。</string>
+    <string name="ai_endpoint_label">接口地址</string>
+    <string name="ai_endpoint_hint">https://api.openai.com/v1/chat/completions</string>
+    <string name="ai_model_label">模型名称</string>
+    <string name="ai_model_hint">例如 gpt-4o-mini</string>
+    <string name="ai_api_key_label">API Key（可留空）</string>
+    <string name="ai_api_key_hint">sk-…</string>
+    <string name="ai_privacy_note">API Key 在 Android 6.0 及以上使用 Android Keystore 加密保存。点击总结或解释时，选中的文字和当前章节的正文会发送到你配置的模型服务；请先确认该服务的隐私与计费规则。摘要和解释结果只缓存在本机数据库中。</string>
+    <string name="ai_save">保存配置</string>
+    <string name="ai_test">测试连接</string>
+    <string name="ai_testing_button">测试中…</string>
+    <string name="ai_clear_cache">清除 AI 缓存</string>
+    <string name="ai_status_ready">当前已配置模型：%1$s</string>
+    <string name="ai_status_not_configured">尚未配置 AI 模型。</string>
+    <string name="ai_saved">AI 配置已保存。</string>
+    <string name="ai_testing">正在测试模型连接…</string>
+    <string name="ai_test_success">连接成功。模型已返回响应。</string>
+    <string name="ai_test_failed">连接测试失败：%1$s</string>
+    <string name="ai_clear_cache_title">清除 AI 缓存</string>
+    <string name="ai_clear_cache_message">将删除本机保存的全部 AI 摘要与划词结果缓存。模型配置和 API Key 不会被删除。此操作无法撤销，确定继续吗？</string>
+    <string name="ai_clear_cache_confirm">清除</string>
+    <string name="ai_cache_cleared">AI 缓存已清除，共删除 %1$d 条记录。</string>
+    <string name="ai_cache_count">本机 AI 缓存：%1$d 条。</string>
+    <string name="ai_unsupported">AI 功能需要 Android 6.0 或更高版本。</string>
+    <string name="ai_not_configured_title">先配置 AI 模型</string>
+    <string name="ai_not_configured_message">需要填写接口地址和模型名称后才能使用 AI 阅读助手。</string>
+    <string name="ai_go_settings">去配置</string>
+    <string name="ai_cancel">取消</string>
+    <string name="ai_chapter_summary_title">AI 总结本章</string>
+    <string name="ai_chapter_summary_loading">正在生成章节摘要，长章节会自动分段处理，请稍候…</string>
+    <string name="ai_explain_loading">正在解释选中的文字…</string>
+    <string name="ai_summarize_loading">正在总结选中的文字…</string>
+    <string name="ai_result_from_cache">来自本地缓存 · 模型：%1$s</string>
+    <string name="ai_result_generated">由模型生成 · %1$s</string>
+    <string name="ai_result_failed">本次生成未完成</string>
+    <string name="ai_copy">复制</string>
+    <string name="ai_regenerate">重新生成</string>
+    <string name="ai_close">关闭</string>
+    <string name="ai_copied">已复制到剪贴板。</string>
+    <string name="ai_chapter_unavailable">当前章节内容已不可用，请关闭后重新打开 AI 总结。</string>
+    <string name="ai_empty_selection">没有选中文字。</string>
+    <string name="ai_selection_too_long">选中文字过长（共 %1$d 字），请缩减到 12000 字以内后再试。</string>
+    <string name="ai_endpoint_invalid">接口地址需以 https:// 或 http:// 开头，且应是完整的 Chat Completions 地址。</string>
+    <string name="ai_model_required">模型名称不能为空。</string>
+    <string name="ai_generic_failed">AI 请求失败，请稍后重试。</string>
+    <string name="ai_loading">正在等待模型响应…</string>
 </resources>

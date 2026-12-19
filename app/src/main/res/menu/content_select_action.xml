@@ -36,4 +36,14 @@
         android:id="@+id/menu_share_str"
         android:title="@string/share"
         app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_ai_explain"
+        android:title="@string/ai_action_explain"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_ai_summarize"
+        android:title="@string/ai_action_summarize"
+        app:showAsAction="never" />
 </menu>
