@@ -72,6 +72,8 @@ lifecycle = "2.9.4"
 #noinspection GradleDependency
 room = "2.7.1"
 #noinspection GradleDependency
+work = "2.10.5"
+#noinspection GradleDependency
 recyclerview = "1.4.0"
 #noinspection GradleDependency
 viewpager2 = "1.0.0"
@@ -90,6 +92,7 @@ androidx-annotation = { group = "androidx.annotation", name = "annotation", vers
 androidx-collection = { module = "androidx.collection:collection", version.ref = "collection" }
 appcompat-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-constraintlayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "constraintlayout" }
+work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 
 
 core-core = { module = "androidx.core:core", version.ref = "core" }

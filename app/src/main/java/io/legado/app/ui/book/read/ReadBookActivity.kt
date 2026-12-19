@@ -74,6 +74,8 @@ import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.ai.AiResultDialog
 import io.legado.app.ui.ai.AiSettingsActivity
+import io.legado.app.ui.ai.AiChatActivity
+import io.legado.app.ui.ai.AiMemoryActivity
 import io.legado.app.ui.book.bookmark.BookmarkDialog
 import io.legado.app.ui.book.changesource.ChangeBookSourceDialog
 import io.legado.app.ui.book.changesource.ChangeChapterSourceDialog
@@ -640,6 +642,16 @@ class ReadBookActivity : BaseReadBookActivity(),
                 return true
             }
 
+            R.id.menu_ai_memory -> {
+                openAiMemory()
+                return true
+            }
+
+            R.id.menu_ai_chat -> {
+                openAiChat()
+                return true
+            }
+
             R.id.menu_help -> showHelp()
         }
         return super.onCompatOptionsItemSelected(item)
@@ -964,6 +976,24 @@ class ReadBookActivity : BaseReadBookActivity(),
                 chapterTitle = chapter.title
             ).show(supportFragmentManager, "AiResultDialog")
         }
+    }
+
+    private fun openAiMemory() {
+        val book = ReadBook.book ?: return
+        startActivity(
+            Intent(this, AiMemoryActivity::class.java)
+                .putExtra(AiMemoryActivity.EXTRA_BOOK_URL, book.bookUrl)
+                .putExtra(AiMemoryActivity.EXTRA_BOOK_NAME, book.name)
+        )
+    }
+
+    private fun openAiChat() {
+        val book = ReadBook.book ?: return
+        startActivity(
+            Intent(this, AiChatActivity::class.java)
+                .putExtra(AiChatActivity.EXTRA_BOOK_URL, book.bookUrl)
+                .putExtra(AiChatActivity.EXTRA_BOOK_NAME, book.name)
+        )
     }
 
     private fun startAiSelection(mode: AiSelectionMode) {

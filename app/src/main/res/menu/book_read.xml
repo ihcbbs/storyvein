@@ -153,6 +153,16 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/menu_ai_memory"
+        android:title="@string/ai_menu_memory"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_ai_chat"
+        android:title="@string/ai_menu_chat"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_help"
         android:title="@string/help"
         app:showAsAction="never" />
