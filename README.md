@@ -1,14 +1,14 @@
-# 续卷（Story Continuum）
+# Story Continuum
 
 > 长篇小说的持续阅读记忆。
 
-续卷是基于 [Luoyacheng/legado-E](https://github.com/Luoyacheng/legado-E) 的 GPL-3.0 Android 阅读应用修改版。它保留上游的书源、书架、本地阅读和朗读等功能，并新增一个可选、原生、用户自备模型密钥的 AI 阅读助手。
+Story Continuum 是基于 [Luoyacheng/legado-E](https://github.com/Luoyacheng/legado-E) 的 GPL-3.0 Android 阅读应用修改版。它保留上游的书源、书架、本地阅读和朗读等功能，并新增一个可选、原生、用户自备模型密钥的 AI 阅读助手。
 
 当前版本在章节摘要 MVP 的基础上，加入了按书保存的结构化阅读记忆、跨章节整合的剧情阶段、线索与悬念、并行 AI 追赶、阅读检查点分段、人物关系图谱和自由对话，并在阅读页底栏增加了 AI 快捷入口；仍是 debug 测试版。书源、书籍正文和模型服务均不由本项目提供。
 
 ## 名字的含义
 
-“续”是阅读不断接续，“卷”是长篇与书卷。续卷把逐章摘要、结构化事件、人物关系、悬念和阅读检查点连接成一条不断裂的叙事线，让 AI 不只回答当前这一章，还能带着此前读过的内容继续理解这本书。
+“Story Continuum”意为“故事的连续体”。它把逐章摘要、结构化事件、人物关系、悬念和阅读检查点连接成一条不断裂的叙事线，让 AI 不只回答当前这一章，还能带着此前读过的内容继续理解这本书。
 
 <img src="docs/images/ai-summary-large.png" alt="放大后的本章总结窗口" width="220"> <img src="docs/images/ai-memory-timeline.png" alt="跨章节整合后的剧情阶段" width="220"> <img src="docs/images/ai-memory-parallel.png" alt="并行追赶完成后的本段概述" width="220"> <img src="docs/images/ai-reader-bottom-ai.png" alt="阅读页底栏 AI 入口" width="220"> <img src="docs/images/ai-memory-checkpoint.png" alt="阅读检查点历史分段" width="220"> <img src="docs/images/ai-memory-characters.png" alt="人物分项展示" width="220"> <img src="docs/images/ai-memory-graph.png" alt="人物关系图谱" width="220"> <img src="docs/images/ai-chat.png" alt="和 AI 聊这本书" width="220">
 
