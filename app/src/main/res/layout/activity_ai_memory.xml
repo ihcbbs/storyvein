@@ -222,11 +222,29 @@
                 android:visibility="gone" />
 
             <Button
+                android:id="@+id/btn_delete_checkpoint"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ai_memory_delete_checkpoint_button"
+                android:textColor="@color/primaryText"
+                android:visibility="gone" />
+
+            <Button
                 android:id="@+id/btn_synthesize"
                 style="?android:attr/buttonBarButtonStyle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/ai_memory_synthesize_button"
+                android:textColor="@color/primaryText"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btn_regenerate_memory"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ai_memory_regenerate_button"
                 android:textColor="@color/primaryText"
                 android:visibility="gone" />
 

@@ -27,6 +27,9 @@ interface AiMemoryCheckpointDao {
     @Query("DELETE FROM ai_memory_checkpoints WHERE bookUrl = :bookUrl")
     suspend fun deleteByBook(bookUrl: String)
 
+    @Query("DELETE FROM ai_memory_checkpoints WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("DELETE FROM ai_memory_checkpoints")
     suspend fun clear()
 }

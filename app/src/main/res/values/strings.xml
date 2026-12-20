@@ -1503,4 +1503,17 @@
     <string name="ai_memory_checkpoint_added">检查点已创建，新的分段从第 %1$d 章开始。</string>
     <string name="ai_memory_checkpoint_failed">创建检查点失败：%1$s</string>
     <string name="ai_memory_checkpoint_empty_segment">当前段还没有已整理的内容，读完新的章节后再添加检查点。</string>
+    <string name="ai_memory_regenerate_button">重新生成</string>
+    <string name="ai_memory_regenerate_confirm_title">重新生成结构化分析</string>
+    <string name="ai_memory_regenerate_confirm_message">将清空当前段第 %1$d 章至第 %2$d 章的概述、事件、人物、关系、地点和悬念，重新读取正文并调用模型生成；历史检查点不会改变。是否继续？</string>
+    <string name="ai_memory_regenerate_started">已开始重新生成当前段。</string>
+    <string name="ai_memory_regenerate_failed">重新生成失败：%1$s</string>
+    <string name="ai_memory_regenerate_empty">当前段还没有已整理内容，无法重新生成。</string>
+    <string name="ai_memory_regenerate_running">AI 追赶正在进行，请先等待完成后再重新生成。</string>
+    <string name="ai_memory_delete_checkpoint_button">删除检查点</string>
+    <string name="ai_memory_delete_checkpoint_confirm_title">删除检查点</string>
+    <string name="ai_memory_delete_checkpoint_confirm_message">将删除历史分段“第 %1$d 章至第 %2$d 章”的剧情阶段、时间线和线索。当前段不受影响。此操作无法撤销，是否继续？</string>
+    <string name="ai_memory_delete_checkpoint_confirm">删除</string>
+    <string name="ai_memory_delete_checkpoint_done">检查点已删除。</string>
+    <string name="ai_memory_delete_checkpoint_failed">删除检查点失败：%1$s</string>
 </resources>

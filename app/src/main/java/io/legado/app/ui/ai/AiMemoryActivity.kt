@@ -58,6 +58,8 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             lifecycleScope.launch { refreshUi() }
         }
         binding.btnSynthesize.setOnClickListener { onSynthesizeClicked() }
+        binding.btnDeleteCheckpoint.setOnClickListener { onDeleteCheckpointClicked() }
+        binding.btnRegenerateMemory.setOnClickListener { onRegenerateMemoryClicked() }
         binding.navProgress.setOnClickListener {
             if (selectedCheckpointId == null) {
                 scrollToAnchor(binding.llCatchupCard)
@@ -130,6 +132,8 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             binding.btnAddCheckpoint.isVisible = false
             binding.btnReturnCurrent.isVisible = true
             binding.btnSynthesize.isVisible = false
+            binding.btnDeleteCheckpoint.isVisible = true
+            binding.btnRegenerateMemory.isVisible = false
         } else {
             val document = activeDocument
             renderMemory(
@@ -149,11 +153,17 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             binding.llCatchupCard.isVisible = true
             binding.btnAddCheckpoint.isVisible = true
             binding.btnReturnCurrent.isVisible = false
+            binding.btnDeleteCheckpoint.isVisible = false
             val lastArcEnd = document.arcs.maxOfOrNull { it.endChapter } ?: -1
             val pendingCount = document.events.count { it.chapterIndex > lastArcEnd }
             binding.btnSynthesize.isVisible = pendingCount > 0
             binding.btnSynthesize.isEnabled =
                 pendingCount > 0 &&
+                    state?.status != AiCatchupState.RUNNING &&
+                    !synthesisRunning
+            binding.btnRegenerateMemory.isVisible = activeHasProcessed
+            binding.btnRegenerateMemory.isEnabled =
+                activeHasProcessed &&
                     state?.status != AiCatchupState.RUNNING &&
                     !synthesisRunning
             renderCatchup(book?.durChapterIndex ?: -1, activeProcessed, state)
@@ -171,6 +181,9 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             binding.btnAddCheckpoint.isEnabled = false
             binding.btnSynthesize.isEnabled = false
             binding.btnSynthesize.isVisible = false
+            binding.btnDeleteCheckpoint.isVisible = false
+            binding.btnRegenerateMemory.isVisible = false
+            binding.btnRegenerateMemory.isEnabled = false
         } else {
             binding.btnChat.isEnabled = true
             binding.btnSegments.isEnabled = true
@@ -448,6 +461,119 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
                 toastOnUi(
                     getString(
                         R.string.ai_memory_checkpoint_failed,
+                        e.message ?: getString(R.string.ai_generic_failed)
+                    )
+                )
+            }
+            lastSignature = null
+            refreshUi()
+        }
+    }
+
+    private fun onDeleteCheckpointClicked() {
+        val checkpointId = selectedCheckpointId ?: return
+        lifecycleScope.launch {
+            val checkpoint = appDb.aiMemoryCheckpointDao.getByBook(bookUrl)
+                .firstOrNull { it.id == checkpointId }
+            if (checkpoint == null) {
+                selectedCheckpointId = null
+                lastSignature = null
+                refreshUi()
+                return@launch
+            }
+            AlertDialog.Builder(this@AiMemoryActivity)
+                .setTitle(R.string.ai_memory_delete_checkpoint_confirm_title)
+                .setMessage(
+                    getString(
+                        R.string.ai_memory_delete_checkpoint_confirm_message,
+                        checkpoint.startChapterIndex + 1,
+                        checkpoint.endChapterIndex + 1
+                    )
+                )
+                .setPositiveButton(R.string.ai_memory_delete_checkpoint_confirm) { _, _ ->
+                    deleteCheckpoint(checkpointId)
+                }
+                .setNegativeButton(R.string.ai_cancel, null)
+                .show()
+        }
+    }
+
+    private fun deleteCheckpoint(checkpointId: Long) {
+        lifecycleScope.launch {
+            try {
+                appDb.aiMemoryCheckpointDao.deleteById(checkpointId)
+                if (selectedCheckpointId == checkpointId) {
+                    selectedCheckpointId = null
+                }
+                toastOnUi(R.string.ai_memory_delete_checkpoint_done)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toastOnUi(
+                    getString(
+                        R.string.ai_memory_delete_checkpoint_failed,
+                        e.message ?: getString(R.string.ai_generic_failed)
+                    )
+                )
+            }
+            lastSignature = null
+            refreshUi()
+        }
+    }
+
+    private fun onRegenerateMemoryClicked() {
+        if (synthesisRunning) return
+        lifecycleScope.launch {
+            val book = appDb.bookDao.getBook(bookUrl)
+                ?: run {
+                    toastOnUi(R.string.ai_memory_book_missing)
+                    return@launch
+                }
+            val state = appDb.aiCatchupStateDao.get(bookUrl)
+            if (state?.status == AiCatchupState.RUNNING) {
+                toastOnUi(R.string.ai_memory_regenerate_running)
+                return@launch
+            }
+            val memory = appDb.aiBookMemoryDao.get(bookUrl)
+                ?: run {
+                    toastOnUi(R.string.ai_memory_regenerate_empty)
+                    return@launch
+                }
+            val chapters = appDb.bookChapterDao.getChapterList(bookUrl)
+            val startIndex = memory.startChapterIndex.coerceAtLeast(0)
+            val endIndex = memory.processedChapterIndex.coerceAtMost(chapters.lastIndex)
+            if (chapters.isEmpty() || endIndex < startIndex) {
+                toastOnUi(R.string.ai_memory_regenerate_empty)
+                return@launch
+            }
+            AlertDialog.Builder(this@AiMemoryActivity)
+                .setTitle(R.string.ai_memory_regenerate_confirm_title)
+                .setMessage(
+                    getString(
+                        R.string.ai_memory_regenerate_confirm_message,
+                        startIndex + 1,
+                        endIndex + 1
+                    )
+                )
+                .setPositiveButton(R.string.ai_memory_regenerate_button) { _, _ ->
+                    startRegenerate()
+                }
+                .setNegativeButton(R.string.ai_cancel, null)
+                .show()
+        }
+    }
+
+    private fun startRegenerate() {
+        lifecycleScope.launch {
+            try {
+                AiCatchupManager.regenerate(applicationContext, bookUrl)
+                toastOnUi(R.string.ai_memory_regenerate_started)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toastOnUi(
+                    getString(
+                        R.string.ai_memory_regenerate_failed,
                         e.message ?: getString(R.string.ai_generic_failed)
                     )
                 )
