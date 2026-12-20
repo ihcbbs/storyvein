@@ -5,6 +5,7 @@ data class AiMemoryDocument(
     val summary: String = "",
     val events: List<AiMemoryEvent> = emptyList(),
     val questions: List<AiMemoryQuestion> = emptyList(),
+    val arcs: List<AiMemoryArc> = emptyList(),
     val characters: List<AiMemoryCharacter> = emptyList(),
     val relationships: List<AiMemoryRelationship> = emptyList(),
     val locations: List<AiMemoryLocation> = emptyList(),
@@ -39,6 +40,18 @@ object AiMemoryQuestionStatus {
     const val OPEN = "open"
     const val RESOLVED = "resolved"
 }
+
+/**
+ * 跨章节整合后的剧情阶段。events 是逐章证据，arcs 才是读者看到的主线梳理。
+ */
+data class AiMemoryArc(
+    val title: String = "",
+    val startChapter: Int = -1,
+    val endChapter: Int = -1,
+    val summary: String = "",
+    val keyTurn: String = "",
+    val characters: List<String> = emptyList()
+)
 
 data class AiMemoryCharacter(
     val name: String = "",

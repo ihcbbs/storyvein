@@ -222,6 +222,15 @@
                 android:visibility="gone" />
 
             <Button
+                android:id="@+id/btn_synthesize"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ai_memory_synthesize_button"
+                android:textColor="@color/primaryText"
+                android:visibility="gone" />
+
+            <Button
                 android:id="@+id/btn_chat"
                 style="?android:attr/buttonBarButtonStyle"
                 android:layout_width="match_parent"

@@ -123,16 +123,16 @@ object AiCatchupRunner {
         val current = appDb.aiCatchupStateDao.get(bookUrl) ?: return
         if (current.runId != runId || current.status != AiCatchupState.RUNNING) return
 
-        // 本段概述是一次投影：整段整理结束后才刷新一次，不再让每章重写全局 summary。
+        // 逐章增量整理完后，再把尚未形成阶段的事件梳理成跨章节剧情阶段并刷新概述。
         var summaryNote: String? = null
         if (processedAny) {
             appDb.aiBookMemoryDao.get(bookUrl)?.let { memory ->
                 try {
-                    AiMemoryRepository.refreshSegmentSummary(config, book.name, memory)
+                    AiMemoryRepository.synthesizeMemory(config, book.name, memory)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    summaryNote = "本段概述暂未刷新：${e.message ?: "请稍后重试"}"
+                    summaryNote = "剧情梳理暂未完成：${e.message ?: "请稍后重新梳理"}"
                 }
             }
         }

@@ -8,12 +8,15 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.ai.AiCatchupManager
+import io.legado.app.ai.AiConfigException
+import io.legado.app.ai.AiConfigStore
 import io.legado.app.ai.AiMemoryCodec
 import io.legado.app.ai.AiMemoryDocument
 import io.legado.app.ai.AiMemoryFormatter
 import io.legado.app.ai.AiMemoryRepository
 import io.legado.app.base.BaseActivity
 import io.legado.app.data.appDb
+import io.legado.app.data.entities.AiBookMemory
 import io.legado.app.data.entities.AiCatchupState
 import io.legado.app.databinding.ActivityAiMemoryBinding
 import io.legado.app.utils.dpToPx
@@ -33,6 +36,7 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
     private var pollJob: Job? = null
     private var lastSignature: Int? = null
     private var selectedCheckpointId: Long? = null
+    private var synthesisRunning = false
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         bookUrl = intent.getStringExtra(EXTRA_BOOK_URL).orEmpty()
@@ -53,6 +57,7 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             lastSignature = null
             lifecycleScope.launch { refreshUi() }
         }
+        binding.btnSynthesize.setOnClickListener { onSynthesizeClicked() }
         binding.navProgress.setOnClickListener {
             if (selectedCheckpointId == null) {
                 scrollToAnchor(binding.llCatchupCard)
@@ -112,6 +117,7 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         val activeStart = memory?.startChapterIndex ?: 0
         val activeProcessed = memory?.processedChapterIndex ?: -1
         val activeHasProcessed = memory != null && activeProcessed >= activeStart
+        val activeDocument = AiMemoryCodec.parseDocument(memory?.memoryJson)
         if (selected != null) {
             val document = AiMemoryCodec.parseDocument(selected.memoryJson)
             renderMemory(document, selected.endChapterIndex, selected.endChapterTitle)
@@ -123,8 +129,9 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             binding.llCatchupCard.isVisible = false
             binding.btnAddCheckpoint.isVisible = false
             binding.btnReturnCurrent.isVisible = true
+            binding.btnSynthesize.isVisible = false
         } else {
-            val document = AiMemoryCodec.parseDocument(memory?.memoryJson)
+            val document = activeDocument
             renderMemory(
                 document,
                 if (activeHasProcessed) activeProcessed else -1,
@@ -142,6 +149,13 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             binding.llCatchupCard.isVisible = true
             binding.btnAddCheckpoint.isVisible = true
             binding.btnReturnCurrent.isVisible = false
+            val lastArcEnd = document.arcs.maxOfOrNull { it.endChapter } ?: -1
+            val pendingCount = document.events.count { it.chapterIndex > lastArcEnd }
+            binding.btnSynthesize.isVisible = pendingCount > 0
+            binding.btnSynthesize.isEnabled =
+                pendingCount > 0 &&
+                    state?.status != AiCatchupState.RUNNING &&
+                    !synthesisRunning
             renderCatchup(book?.durChapterIndex ?: -1, activeProcessed, state)
         }
         binding.btnSegments.text = getString(
@@ -155,6 +169,8 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             binding.btnChat.isEnabled = false
             binding.btnSegments.isEnabled = false
             binding.btnAddCheckpoint.isEnabled = false
+            binding.btnSynthesize.isEnabled = false
+            binding.btnSynthesize.isVisible = false
         } else {
             binding.btnChat.isEnabled = true
             binding.btnSegments.isEnabled = true
@@ -179,10 +195,13 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         binding.tvSummary.text = document.summary.ifBlank {
             getString(R.string.ai_memory_empty_summary)
         }
-        binding.tvTimeline.text = if (document.events.isEmpty()) {
-            getString(R.string.ai_memory_empty_timeline)
-        } else {
-            AiMemoryFormatter.formatTimeline(document.events)
+        binding.tvTimeline.text = when {
+            document.arcs.isNotEmpty() -> AiMemoryFormatter.formatArcs(document.arcs)
+            document.events.isNotEmpty() -> getString(
+                R.string.ai_memory_pending_synthesis,
+                document.events.size
+            )
+            else -> getString(R.string.ai_memory_empty_timeline)
         }
         binding.tvQuestions.text = if (document.questions.isEmpty()) {
             getString(R.string.ai_memory_empty_questions)
@@ -433,6 +452,74 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
                     )
                 )
             }
+            lastSignature = null
+            refreshUi()
+        }
+    }
+
+    private fun onSynthesizeClicked() {
+        lifecycleScope.launch {
+            val book = appDb.bookDao.getBook(bookUrl)
+            if (book == null) {
+                toastOnUi(R.string.ai_memory_book_missing)
+                return@launch
+            }
+            val state = appDb.aiCatchupStateDao.get(bookUrl)
+            if (state?.status == AiCatchupState.RUNNING) {
+                toastOnUi(R.string.ai_memory_synthesize_running)
+                return@launch
+            }
+            val memory = appDb.aiBookMemoryDao.get(bookUrl)
+            if (memory == null) {
+                toastOnUi(R.string.ai_memory_synthesize_empty)
+                return@launch
+            }
+            val document = AiMemoryCodec.parseDocument(memory.memoryJson)
+            val lastArcEnd = document.arcs.maxOfOrNull { it.endChapter } ?: -1
+            val pendingCount = document.events.count { it.chapterIndex > lastArcEnd }
+            if (pendingCount == 0) {
+                toastOnUi(R.string.ai_memory_synthesize_empty)
+                return@launch
+            }
+            AlertDialog.Builder(this@AiMemoryActivity)
+                .setTitle(R.string.ai_memory_synthesize_confirm_title)
+                .setMessage(
+                    getString(
+                        R.string.ai_memory_synthesize_confirm_message,
+                        pendingCount
+                    )
+                )
+                .setPositiveButton(R.string.ai_memory_synthesize_confirm) { _, _ ->
+                    startSynthesis(book.name, memory)
+                }
+                .setNegativeButton(R.string.ai_cancel, null)
+                .show()
+        }
+    }
+
+    private fun startSynthesis(bookName: String, memory: AiBookMemory) {
+        if (synthesisRunning) return
+        synthesisRunning = true
+        binding.btnSynthesize.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                val config = AiConfigStore.load()
+                if (!config.isConfigured) {
+                    throw AiConfigException(getString(R.string.ai_not_configured_message))
+                }
+                AiMemoryRepository.synthesizeMemory(config, bookName, memory)
+                toastOnUi(R.string.ai_memory_synthesize_done)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toastOnUi(
+                    getString(
+                        R.string.ai_memory_synthesize_failed,
+                        e.message ?: getString(R.string.ai_generic_failed)
+                    )
+                )
+            }
+            synthesisRunning = false
             lastSignature = null
             refreshUi()
         }

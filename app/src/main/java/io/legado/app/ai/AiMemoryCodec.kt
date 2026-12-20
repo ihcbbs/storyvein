@@ -23,6 +23,7 @@ object AiMemoryCodec {
         val hasUpdate = document.summary.isNotBlank() ||
             document.events.isNotEmpty() ||
             document.questions.isNotEmpty() ||
+            document.arcs.isNotEmpty() ||
             document.characters.isNotEmpty() ||
             document.relationships.isNotEmpty() ||
             document.locations.isNotEmpty() ||
@@ -46,10 +47,44 @@ object AiMemoryCodec {
             summary = "",
             events = parsed.events,
             questions = parsed.questions,
+            arcs = emptyList(),
             characters = parsed.characters,
             relationships = parsed.relationships,
             locations = parsed.locations,
             keyFacts = emptyList()
+        )
+    }
+
+    /**
+     * 解析“梳理整合”模型输出。模型看到与填写的是第几章的人类编号（从 1 开始），
+     * 存入库内时统一转成 0 基 chapterIndex。
+     */
+    fun parseArcSynthesis(raw: String): AiMemoryDocument {
+        val obj = AiProtocol.extractJsonObject(raw)
+            ?: throw AiRequestException("模型返回的剧情梳理不是有效 JSON。请重试。")
+        val summary = obj.string("summary", 1000)
+        val arcs = obj.array("arcs").mapNotNull { element ->
+            if (!element.isJsonObject) return@mapNotNull null
+            val item = element.asJsonObject
+            val title = item.string("title", 80)
+            val arcSummary = item.string("summary", 1000)
+            if (title.isEmpty() && arcSummary.isEmpty()) return@mapNotNull null
+            AiMemoryArc(
+                title = title,
+                startChapter = item.intValue("startChapter") - 1,
+                endChapter = item.intValue("endChapter") - 1,
+                summary = arcSummary,
+                keyTurn = item.string("keyTurn", 200),
+                characters = item.stringArray("characters", 80)
+            )
+        }
+        if (summary.isEmpty() && arcs.isEmpty()) {
+            throw AiRequestException("模型没有返回可用的剧情梳理。请重试。")
+        }
+        return AiMemoryDocument(
+            schemaVersion = CURRENT_SCHEMA_VERSION,
+            summary = summary,
+            arcs = arcs
         )
     }
 
@@ -91,6 +126,23 @@ object AiMemoryCodec {
                             addProperty("lastChapter", question.lastChapter)
                             addProperty("resolvedChapter", question.resolvedChapter)
                             addStringArray("characters", question.characters)
+                        }
+                    )
+                }
+            }
+        )
+        root.add(
+            "arcs",
+            JsonArray().apply {
+                document.arcs.forEach { arc ->
+                    add(
+                        JsonObject().apply {
+                            addProperty("title", arc.title)
+                            addProperty("startChapter", arc.startChapter)
+                            addProperty("endChapter", arc.endChapter)
+                            addProperty("summary", arc.summary)
+                            addProperty("keyTurn", arc.keyTurn)
+                            addStringArray("characters", arc.characters)
                         }
                     )
                 }
@@ -191,6 +243,21 @@ object AiMemoryCodec {
                 characters = item.stringArray("characters", 80)
             )
         }
+        val arcs = obj.array("arcs").mapNotNull { element ->
+            if (!element.isJsonObject) return@mapNotNull null
+            val item = element.asJsonObject
+            val title = item.string("title", 80)
+            val arcSummary = item.string("summary", 1000)
+            if (title.isEmpty() && arcSummary.isEmpty()) return@mapNotNull null
+            AiMemoryArc(
+                title = title,
+                startChapter = item.intValue("startChapter"),
+                endChapter = item.intValue("endChapter"),
+                summary = arcSummary,
+                keyTurn = item.string("keyTurn", 200),
+                characters = item.stringArray("characters", 80)
+            )
+        }
         val characters = obj.array("characters").mapNotNull { element ->
             when {
                 element.isJsonPrimitive -> {
@@ -272,6 +339,7 @@ object AiMemoryCodec {
             summary = obj.string("summary", 2000),
             events = events,
             questions = questions,
+            arcs = arcs,
             characters = characters,
             relationships = relationships,
             locations = locations,

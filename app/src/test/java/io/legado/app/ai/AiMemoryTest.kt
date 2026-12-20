@@ -115,10 +115,12 @@ class AiMemoryTest {
         assertTrue(prompt.contains("questions 记录"))
         assertTrue(prompt.contains("不要输出 summary、keyFacts"))
         assertTrue(prompt.contains("不要为了凑数输出"))
-        val summaryPrompt = AiMemoryRepository.SEGMENT_SUMMARY_SYSTEM_PROMPT
-        assertTrue(summaryPrompt.contains("80～220 字"))
-        assertTrue(summaryPrompt.contains("按时间顺序"))
-        assertTrue(summaryPrompt.contains("只输出纯文本"))
+        val integrationPrompt = AiMemoryRepository.SEGMENT_INTEGRATION_SYSTEM_PROMPT
+        assertTrue(integrationPrompt.contains("严格只输出一个 JSON 对象"))
+        assertTrue(integrationPrompt.contains("1～4 个剧情阶段"))
+        assertTrue(integrationPrompt.contains("不要逐章"))
+        assertTrue(integrationPrompt.contains("startChapter"))
+        assertTrue(integrationPrompt.contains("80～220 字"))
     }
 
     @Test
@@ -232,6 +234,50 @@ class AiMemoryTest {
         assertTrue(questions.indexOf("【未解】谁拿走了钟面？") < questions.indexOf("【已解】顾言是谁？"))
         assertTrue(questions.contains("第 3 章提出，最近更新第 5 章"))
         assertTrue(questions.contains("第 1 章提出，第 6 章回收"))
+    }
+
+    @Test
+    fun arcsParseToStoredChaptersAndFormatAsSynthesis() {
+        val synthesis = AiMemoryCodec.parseArcSynthesis(
+            """
+            {"summary":"林舟因匿名信调查旧钟楼，与顾言从试探走向合作，并确认钟面失窃的关键线索。",
+             "arcs":[
+               {"title":"匿名信与旧钟楼调查","startChapter":1,"endChapter":4,
+                "summary":"林舟收到匿名信后前往旧书铺，顾言承认拿走钟面，两人约定共同调查旧钟楼。",
+                "keyTurn":"顾言承认拿走钟面","characters":["林舟","顾言"]},
+               {"title":"钟面隐藏位置","startChapter":5,"endChapter":8,
+                "summary":"两人在旧钟楼找到怀表，逐步追查钟面的隐藏位置。",
+                "keyTurn":"怀表指向新位置","characters":["林舟"]}
+             ]}
+            """.trimIndent()
+        )
+        assertEquals(0, synthesis.arcs.first().startChapter)
+        assertEquals(3, synthesis.arcs.first().endChapter)
+        assertEquals("匿名信与旧钟楼调查", synthesis.arcs.first().title)
+        val text = AiMemoryFormatter.formatArcs(synthesis.arcs)
+        assertTrue(text.indexOf("匿名信与旧钟楼调查") < text.indexOf("钟面隐藏位置"))
+        assertTrue(text.contains("第 1–4 章"))
+        assertTrue(text.contains("关键转折：顾言承认拿走钟面"))
+        assertTrue(text.contains("涉及人物：林舟、顾言"))
+        val roundTrip = AiMemoryCodec.parseDocument(AiMemoryCodec.toJson(synthesis))
+        assertEquals(synthesis.arcs, roundTrip.arcs)
+
+        val current = AiMemoryDocument(
+            summary = synthesis.summary,
+            arcs = synthesis.arcs,
+            events = listOf(
+                AiMemoryEvent(chapterIndex = 7, order = 0, title = "旧事件", description = "旧事件")
+            )
+        )
+        val merged = AiMemoryMerger.merge(
+            current,
+            AiMemoryDocument(
+                characters = listOf(AiMemoryCharacter(name = "林舟", status = "新的状态"))
+            ),
+            chapterIndex = 8
+        )
+        assertEquals(synthesis.arcs, merged.arcs)
+        assertEquals(synthesis.summary, merged.summary)
     }
 
     @Test

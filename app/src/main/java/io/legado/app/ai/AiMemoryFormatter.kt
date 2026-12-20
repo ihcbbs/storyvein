@@ -128,6 +128,37 @@ object AiMemoryFormatter {
         }
     }
 
+    fun formatArcs(arcs: List<AiMemoryArc>): String =
+        arcs.filter { it.title.isNotBlank() || it.summary.isNotBlank() }
+            .sortedWith(compareBy({ it.startChapter }, { it.endChapter }, { it.title }))
+            .joinToString("\n\n") { arc ->
+                buildString {
+                    append("■ ")
+                    if (arc.title.isNotBlank()) {
+                        append(arc.title)
+                    } else {
+                        append("剧情阶段")
+                    }
+                    if (arc.startChapter >= 0 && arc.endChapter >= arc.startChapter) {
+                        append("\n  第 ").append(arc.startChapter + 1)
+                        if (arc.endChapter > arc.startChapter) {
+                            append("–").append(arc.endChapter + 1)
+                        }
+                        append(" 章")
+                    }
+                    if (arc.summary.isNotBlank()) {
+                        append("\n  ").append(arc.summary)
+                    }
+                    if (arc.keyTurn.isNotBlank()) {
+                        append("\n  关键转折：").append(arc.keyTurn)
+                    }
+                    if (arc.characters.isNotEmpty()) {
+                        append("\n  涉及人物：")
+                            .append(arc.characters.take(8).joinToString("、"))
+                    }
+                }
+            }
+
     fun formatQuestions(items: List<AiMemoryQuestion>): String =
         items.filter { it.question.isNotBlank() }
             .sortedWith(

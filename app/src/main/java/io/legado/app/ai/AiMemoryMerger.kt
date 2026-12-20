@@ -406,6 +406,7 @@ object AiMemoryMerger {
             summary = patch.summary.clean(2000).ifBlank { current.summary.clean(2000) },
             events = limitedEvents,
             questions = normalizedQuestions,
+            arcs = current.arcs,
             characters = characters,
             relationships = relationships,
             locations = locations,
