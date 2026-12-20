@@ -2,6 +2,10 @@ package io.legado.app.ai
 
 object AiMemoryMerger {
 
+    private const val MAX_EVENTS = 240
+    private const val MAX_OPEN_QUESTIONS = 40
+    private const val MAX_RESOLVED_QUESTIONS = 20
+
     fun merge(
         current: AiMemoryDocument,
         patch: AiMemoryDocument,
@@ -206,8 +210,202 @@ object AiMemoryMerger {
             val value = fact.clean(300)
             if (value.isNotEmpty()) facts.putIfAbsent(key(value), value)
         }
+
+        val events = LinkedHashMap<String, AiMemoryEvent>()
+        fun eventKey(event: AiMemoryEvent): String =
+            "${event.chapterIndex}|${key(event.title)}|${key(event.description)}"
+
+        current.events.forEach { event ->
+            val cleanEvent = event.copy(
+                title = event.title.clean(80),
+                description = event.description.clean(500),
+                cause = event.cause.clean(300),
+                result = event.result.clean(300),
+                characters = event.characters
+                    .map { it.clean(80) }
+                    .filter { it.isNotEmpty() }
+                    .distinctBy(::key),
+                location = event.location.clean(80),
+                importance = event.importance.coerceIn(1, 3)
+            )
+            if (cleanEvent.chapterIndex >= 0 &&
+                (cleanEvent.title.isNotEmpty() || cleanEvent.description.isNotEmpty())
+            ) {
+                events[eventKey(cleanEvent)] = cleanEvent
+            }
+        }
+        patch.events.forEachIndexed { order, incoming ->
+            val title = incoming.title.clean(80)
+            val description = incoming.description.clean(500)
+            if (title.isEmpty() && description.isEmpty()) return@forEachIndexed
+            val event = AiMemoryEvent(
+                chapterIndex = chapterIndex,
+                order = order,
+                title = title,
+                description = description,
+                cause = incoming.cause.clean(300),
+                result = incoming.result.clean(300),
+                characters = incoming.characters
+                    .map { it.clean(80) }
+                    .filter { it.isNotEmpty() }
+                    .distinctBy(::key),
+                location = incoming.location.clean(80),
+                importance = incoming.importance.coerceIn(1, 3)
+            )
+            events[eventKey(event)] = event
+        }
+        val orderedEvents = events.values
+            .sortedWith(compareBy({ it.chapterIndex }, { it.order }))
+        val limitedEvents = if (orderedEvents.size <= MAX_EVENTS) {
+            orderedEvents
+        } else {
+            val important = orderedEvents.filter { it.importance >= 3 }.takeLast(MAX_EVENTS / 2)
+            val regular = orderedEvents.filter { it.importance < 3 }
+                .takeLast(MAX_EVENTS - important.size)
+            (important + regular)
+                .distinctBy(::eventKey)
+                .sortedWith(compareBy({ it.chapterIndex }, { it.order }))
+        }
+
+        val questionItems = ArrayList<AiMemoryQuestion>()
+        current.questions.forEach { item ->
+            val question = item.question.clean(300)
+            if (question.isNotEmpty()) {
+                questionItems.add(
+                    item.copy(
+                        question = question,
+                        description = item.description.clean(600),
+                        status = if (item.status.equals("resolved", ignoreCase = true)) {
+                            AiMemoryQuestionStatus.RESOLVED
+                        } else {
+                            AiMemoryQuestionStatus.OPEN
+                        },
+                        characters = item.characters
+                            .map { it.clean(80) }
+                            .filter { it.isNotEmpty() }
+                            .distinctBy(::key)
+                    )
+                )
+            }
+        }
+
+        fun newQuestionId(): String {
+            var number = questionItems.count { it.openedChapter == chapterIndex } + 1
+            var candidate = "q${chapterIndex + 1}-$number"
+            while (questionItems.any { it.id == candidate }) {
+                number++
+                candidate = "q${chapterIndex + 1}-$number"
+            }
+            return candidate
+        }
+
+        patch.questions.forEach { incoming ->
+            val question = incoming.question.clean(300)
+            if (question.isEmpty()) return@forEach
+            val incomingId = incoming.id.clean(80)
+            var index = -1
+            if (incomingId.isNotEmpty()) {
+                index = questionItems.indexOfFirst { it.id == incomingId }
+            }
+            if (index < 0) {
+                index = questionItems.indexOfFirst { key(it.question) == key(question) }
+            }
+            val incomingStatus = if (incoming.status.equals("resolved", ignoreCase = true)) {
+                AiMemoryQuestionStatus.RESOLVED
+            } else {
+                AiMemoryQuestionStatus.OPEN
+            }
+            val incomingCharacters = incoming.characters
+                .map { it.clean(80) }
+                .filter { it.isNotEmpty() }
+                .distinctBy(::key)
+            if (index < 0) {
+                val id = if (incomingId.isNotEmpty() &&
+                    questionItems.none { it.id == incomingId }
+                ) {
+                    incomingId
+                } else {
+                    newQuestionId()
+                }
+                questionItems.add(
+                    AiMemoryQuestion(
+                        id = id,
+                        question = question,
+                        description = incoming.description.clean(600),
+                        status = incomingStatus,
+                        openedChapter = chapterIndex,
+                        lastChapter = chapterIndex,
+                        resolvedChapter = if (incomingStatus == AiMemoryQuestionStatus.RESOLVED) {
+                            chapterIndex
+                        } else {
+                            -1
+                        },
+                        characters = incomingCharacters
+                    )
+                )
+            } else {
+                val old = questionItems[index]
+                val oldResolved = old.status == AiMemoryQuestionStatus.RESOLVED ||
+                    old.resolvedChapter >= 0
+                val status = if (oldResolved) {
+                    AiMemoryQuestionStatus.RESOLVED
+                } else {
+                    incomingStatus
+                }
+                questionItems[index] = old.copy(
+                    question = old.question.ifBlank { question },
+                    description = incoming.description.clean(600).ifBlank { old.description },
+                    status = status,
+                    lastChapter = maxOf(old.lastChapter, chapterIndex),
+                    resolvedChapter = if (status == AiMemoryQuestionStatus.RESOLVED &&
+                        old.resolvedChapter < 0
+                    ) {
+                        chapterIndex
+                    } else {
+                        old.resolvedChapter
+                    },
+                    characters = (old.characters + incomingCharacters)
+                        .distinctBy(::key)
+                )
+            }
+        }
+        val openQuestions = questionItems
+            .filter { it.status == AiMemoryQuestionStatus.OPEN }
+            .sortedByDescending { it.lastChapter }
+            .take(MAX_OPEN_QUESTIONS)
+        val resolvedQuestions = questionItems
+            .filter { it.status == AiMemoryQuestionStatus.RESOLVED }
+            .sortedByDescending { it.lastChapter }
+            .take(MAX_RESOLVED_QUESTIONS)
+        val questions = (openQuestions + resolvedQuestions)
+            .sortedWith(compareBy<AiMemoryQuestion> {
+                if (it.status == AiMemoryQuestionStatus.OPEN) 0 else 1
+            }.thenBy {
+                if (it.status == AiMemoryQuestionStatus.OPEN) {
+                    it.openedChapter
+                } else {
+                    it.resolvedChapter
+                }
+            })
+
+        // 补齐旧问题中缺失的 id，保证后续章节可以在提示词里引用同一问题。
+        val usedQuestionIds = HashSet<String>()
+        val normalizedQuestions = questions.mapIndexed { index, item ->
+            var id = item.id.clean(80)
+            if (id.isEmpty() || !usedQuestionIds.add(id)) {
+                id = "q${item.openedChapter + 1}-${index + 1}"
+                while (!usedQuestionIds.add(id)) {
+                    id = "$id-${index + 1}"
+                }
+            }
+            item.copy(id = id)
+        }
+
         return AiMemoryDocument(
+            schemaVersion = maxOf(current.schemaVersion, patch.schemaVersion),
             summary = patch.summary.clean(2000).ifBlank { current.summary.clean(2000) },
+            events = limitedEvents,
+            questions = normalizedQuestions,
             characters = characters,
             relationships = relationships,
             locations = locations,

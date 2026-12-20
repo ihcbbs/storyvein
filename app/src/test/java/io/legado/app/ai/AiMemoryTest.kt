@@ -31,6 +31,9 @@ class AiMemoryTest {
         assertThrows(AiRequestException::class.java) {
             AiMemoryCodec.parseModelPatch("{}")
         }
+        assertThrows(AiRequestException::class.java) {
+            AiMemoryCodec.parseChapterPatch("{}")
+        }
     }
 
     @Test
@@ -104,14 +107,131 @@ class AiMemoryTest {
     @Test
     fun memoryPromptAsksForConciseStructuredUpdates() {
         val prompt = AiMemoryRepository.MEMORY_SYSTEM_PROMPT
-        assertTrue(prompt.contains("严格只输出一个 JSON 对象"))
-        assertTrue(prompt.contains("80～200 字"))
-        assertTrue(prompt.contains("最多 3 句"))
-        assertTrue(prompt.contains("直接出场"))
-        assertTrue(prompt.contains("通常 0～4 条"))
+        assertTrue(prompt.contains("请只输出一个 JSON 对象"))
+        assertTrue(prompt.contains("按正文发生的先后"))
+        assertTrue(prompt.contains("0～4 条真正推动剧情的事件"))
+        assertTrue(prompt.contains("30～90 字"))
+        assertTrue(prompt.contains("importance 取 1～3"))
+        assertTrue(prompt.contains("questions 记录"))
+        assertTrue(prompt.contains("不要输出 summary、keyFacts"))
         assertTrue(prompt.contains("不要为了凑数输出"))
-        assertTrue(prompt.contains("更新后的已读剧情概述"))
-        assertTrue(prompt.contains("当前分段"))
+        val summaryPrompt = AiMemoryRepository.SEGMENT_SUMMARY_SYSTEM_PROMPT
+        assertTrue(summaryPrompt.contains("80～220 字"))
+        assertTrue(summaryPrompt.contains("按时间顺序"))
+        assertTrue(summaryPrompt.contains("只输出纯文本"))
+    }
+
+    @Test
+    fun chapterPatchRoundTripAndTimelineMergeKeepOrderAndQuestions() {
+        val patch = AiMemoryCodec.parseChapterPatch(
+            """
+            {"events":[
+              {"title":"旧书铺发现密信","description":"林舟在旧书铺找到匿名信，决定去钟楼。","cause":"修钟匠留下线索","result":"林舟决定当晚出发","characters":["林舟"],"location":"旧书铺","importance":3},
+              {"title":"约定同行","description":"顾言要求与林舟一同调查。","characters":["林舟","顾言"],"importance":2}
+            ],"characters":[{"name":"林舟","status":"开始调查"}],
+             "relationships":[],"locations":[{"name":"旧书铺","kind":"店铺"}],
+             "questions":[{"id":"","question":"谁拿走了钟面？","status":"open","characters":["林舟"]}]}
+            """.trimIndent()
+        )
+        assertEquals("", patch.summary)
+        assertEquals(2, patch.events.size)
+        val roundTrip = AiMemoryCodec.parseDocument(AiMemoryCodec.toJson(patch))
+        assertEquals(patch, roundTrip)
+
+        val current = AiMemoryDocument(
+            events = listOf(
+                AiMemoryEvent(chapterIndex = 1, order = 1, title = "之后的事件", description = "第二章")
+            ),
+            questions = listOf(
+                AiMemoryQuestion(
+                    id = "q1",
+                    question = "匿名信是谁写的？",
+                    status = AiMemoryQuestionStatus.OPEN,
+                    openedChapter = 0,
+                    lastChapter = 1
+                )
+            )
+        )
+        val resolved = AiMemoryDocument(
+            questions = listOf(
+                AiMemoryQuestion(
+                    id = "q1",
+                    question = "匿名信是谁写的？",
+                    description = "顾言承认信是他写的。",
+                    status = AiMemoryQuestionStatus.RESOLVED,
+                    characters = listOf("顾言")
+                )
+            )
+        )
+        val merged = AiMemoryMerger.merge(current, patch, chapterIndex = 2)
+        assertEquals(listOf(1, 2, 2), merged.events.map { it.chapterIndex })
+        assertEquals(listOf(0, 1), merged.events.takeLast(2).map { it.order })
+        assertTrue(merged.events.last().title == "约定同行")
+        val open = merged.questions.first { it.question == "谁拿走了钟面？" }
+        assertTrue(open.id.isNotBlank())
+        assertEquals(2, open.openedChapter)
+        val settled = AiMemoryMerger.merge(merged, resolved, chapterIndex = 4)
+        val question = settled.questions.first { it.id == "q1" }
+        assertEquals(AiMemoryQuestionStatus.RESOLVED, question.status)
+        assertEquals(0, question.openedChapter)
+        assertEquals(4, question.resolvedChapter)
+        assertEquals("顾言", question.characters.first())
+    }
+
+    @Test
+    fun timelineAndQuestionsHaveChronologicalPresentation() {
+        val timeline = AiMemoryFormatter.formatTimeline(
+            listOf(
+                AiMemoryEvent(
+                    chapterIndex = 12,
+                    order = 1,
+                    title = "钟楼对峙",
+                    description = "林舟在钟楼与顾言对峙。",
+                    cause = "寻找钟面",
+                    result = "顾言承认身份",
+                    characters = listOf("林舟", "顾言"),
+                    location = "旧钟楼",
+                    importance = 3
+                ),
+                AiMemoryEvent(
+                    chapterIndex = 2,
+                    order = 0,
+                    title = "收到匿名信",
+                    description = "林舟收到一封匿名信。",
+                    characters = listOf("林舟"),
+                    importance = 2
+                )
+            )
+        )
+        assertTrue(timeline.indexOf("第 1–10 章") < timeline.indexOf("第 11–20 章"))
+        assertTrue(timeline.contains("第 3 章｜收到匿名信"))
+        assertTrue(timeline.contains("【关键】第 13 章｜钟楼对峙"))
+        assertTrue(timeline.contains("起因：寻找钟面"))
+        assertTrue(timeline.contains("人物：林舟、顾言 · 地点：旧钟楼"))
+
+        val questions = AiMemoryFormatter.formatQuestions(
+            listOf(
+                AiMemoryQuestion(
+                    id = "q2",
+                    question = "顾言是谁？",
+                    description = "顾言承认自己是沈明远。",
+                    status = AiMemoryQuestionStatus.RESOLVED,
+                    openedChapter = 0,
+                    resolvedChapter = 5
+                ),
+                AiMemoryQuestion(
+                    id = "q1",
+                    question = "谁拿走了钟面？",
+                    status = AiMemoryQuestionStatus.OPEN,
+                    openedChapter = 2,
+                    lastChapter = 4,
+                    characters = listOf("林舟", "顾言")
+                )
+            )
+        )
+        assertTrue(questions.indexOf("【未解】谁拿走了钟面？") < questions.indexOf("【已解】顾言是谁？"))
+        assertTrue(questions.contains("第 3 章提出，最近更新第 5 章"))
+        assertTrue(questions.contains("第 1 章提出，第 6 章回收"))
     }
 
     @Test

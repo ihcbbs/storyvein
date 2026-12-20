@@ -2,7 +2,6 @@ package io.legado.app.ui.ai
 
 import android.os.Bundle
 import android.view.View
-import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
@@ -32,7 +31,8 @@ class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
 
     override fun onStart() {
         super.onStart()
-        setLayout(0.92f, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val isChapterSummary = arguments?.getString(ARG_TASK) == TASK_CHAPTER
+        setLayout(0.97f, if (isChapterSummary) 0.9f else 0.72f)
     }
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {

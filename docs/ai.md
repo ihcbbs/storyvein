@@ -6,14 +6,14 @@ AI 阅读助手在 `legado-E` 的原生 Android 客户端内实现，不嵌入�
 
 当前版本包含：
 
-- 章节摘要与长章节分段概括。
+- 章节摘要与长章节分段概括；总结窗口扩大到约 97% 屏宽、90% 屏高，正文区可滚动、可选择和复制。
 - 划词“AI 解释”和“AI 总结”。
-- 按书保存的结构化阅读记忆：剧情概述、人物、人物关系、地点、关键事实。
-- 按已读进度逐章整理的 AI 追赶任务，支持暂停、继续、失败重试和跳过无正文章节。
+- 按书保存的结构化阅读记忆（schemaVersion 2）：本段概述、按章节排序的剧情事件、线索与悬念、人物、人物关系、地点；旧版无顺序事实只读降级为“早期补充事实”。
+- 按已读进度整理的并行 AI 追赶任务（每批最多 4 章并发生成增量，按章号顺序合并），支持暂停、继续、失败重试和跳过无正文章节。
 - 人物关系图谱和文字关系列表。
 - 多轮自由对话；对话按书保存在本机。
 - 阅读菜单底栏的 AI 快捷入口：点按总结本章，长按打开结构化记忆；自由对话从右上角菜单和记忆页进入。
-- 记忆页顶部固定的快速跳转目录，以及按字段分行的清晰展示格式。
+- 记忆页顶部固定的快速跳转目录（进度、概述、脉络、人物、关系、地点、悬念），以及按字段分行、按章节组织的展示格式。
 - 阅读检查点：把当前段冻结为历史分段，之后只整理最后一个检查点到当前位置的内容。
 - 章节摘要和划词总结使用 `reasoning_effort: "none"`，结构化记忆追赶使用 `"low"`；兼容服务拒绝该字段时自动去掉重试。
 - 读取 TXT/EPUB 正文时跳过封面、目录、卷名等空页，并从真实章节读取摘要所需正文；本地 TXT 支持 `===第一章 …===` 等包裹标题的兜底规则。
@@ -30,25 +30,32 @@ AI 阅读助手在 `legado-E` 的原生 Android 客户端内实现，不嵌入�
 
 数据库 92 新增 `ai_memory_checkpoints`（`AiMemoryCheckpoint`），每一行是已冻结的历史分段：`id`、`bookUrl`、`startChapterIndex`、`endChapterIndex`、`endChapterTitle`、`memoryJson`、`createdAt`、`model`。`AiMemoryCheckpointDao` 按 `bookUrl` 读取，按结束章节倒序返回；`resetMemoryAndChat` 会删除本书的检查点。
 
-`memoryJson` 对应 `AiMemoryDocument`：
+`memoryJson` 对应 `AiMemoryDocument`（`schemaVersion` 为 1 时视为旧数据，2 为新结构）：
 
 ```text
+schemaVersion
 summary
+events[]: chapterIndex, order, title, description, cause, result,
+          characters[], location, importance(1-3)
+questions[]: id, question, description, status(open/resolved),
+             openedChapter, lastChapter, resolvedChapter, characters[]
 characters[]: name, aliases[], role, status, faction, location, description,
               firstChapter, lastChapter
 relationships[]: from, to, type, description, status, firstChapter, lastChapter
 locations[]: name, kind, parent, description, firstChapter, lastChapter
-keyFacts[]
+keyFacts[]   // v1 遗留，只读保留，不再由新提示词追加
 ```
 
 ### 记忆编解码与合并
 
-- `AiMemoryCodec` 用 Gson 解析模型 JSON，也接受少量常见字段别名（如关系端点的 `source/target`、`keyFacts/keyPoints`），并对字符串长度做上限控制。存储前用同一编解码器生成稳定的 JSON；关系端点缺失时直接丢弃对应条目。
-- `AiMemoryCodec.parseModelPatch(raw)` 要求模型返回有效 JSON 且至少包含一项可用更新，否则抛出 `AiRequestException`，让任务进入可重试的失败状态。
+- `AiMemoryCodec` 用 Gson 解析模型 JSON，也接受少量常见字段别名（如关系端点的 `source/target`、`keyFacts/keyPoints`），并对字符串长度做上限控制。旧 JSON 没有 `schemaVersion` 时按 1 处理；新数据写出 `schemaVersion=2`、events 与 questions。存储前用同一编解码器生成稳定的 JSON；关系端点缺失时直接丢弃对应条目。
+- 新追赶使用 `AiMemoryCodec.parseChapterPatch(raw)`：JSON 必须至少包含 `events`、`characters`、`relationships`、`locations`、`questions` 之一，数组可以为空；它忽略模型误输出的 summary、keyFacts、firstChapter 和 lastChapter。旧的 `parseModelPatch` 保留用于兼容测试和旧格式解析。
 - `AiMemoryMerger.merge(current, patch, chapterIndex)`：
+  - 事件以当前章号覆盖 `chapterIndex`，`order` 取该章 `events` 数组的下标；用“章号 + 标题 + 描述”去重，按 `(chapterIndex, order)` 升序排序；超过 240 条时优先保留高重要度事件和最近事件。
+  - 线索与悬念优先按 id 匹配，再按规范化的 question 文本匹配；已回收的问题不会因后续模型误判重新打开；新问题在缺少 id 时生成 `q<章号>-<序号>`，记录 `openedChapter`、`lastChapter` 和 `resolvedChapter`。
   - 人物按姓名和别名匹配，保留已有 `firstChapter`，把 `lastChapter` 推进到当前章；合并别名；空字段不覆盖旧值。
   - 人物关系按无序端点对 + 关系类型去重，同一对人物可以保留不同类型的关系；关系端点找不到人物时补充只有姓名和章节的占位人物。
-  - 地点按名称合并；关键事实按去掉首尾空白后的内容去重，最多保留 80 条；剧情概述优先采用模型的新概述，为空时保留旧概述。
+  - 地点按名称合并；旧 `keyFacts` 只保留已有内容，不再接收新条目；章节增量不携带 summary，因此合并时保留旧的本段概述，等整段追赶结束再统一刷新。
   - 所有文本字段都有长度上限，避免记忆无限增长。
 
 ## 数据流
@@ -61,6 +68,8 @@ keyFacts[]
 4. 未命中时 `AiClient` 向完整接口地址发送 `POST` 请求，请求体包含 `model`、`messages` 和 `stream=false`；章节总结和划词总结额外发送 `reasoning_effort:"none"`，结构化追赶发送 `"low"`，其余请求不发送该字段。
 5. `AiProtocol` 提取文本、解析章节摘要 JSON 或错误信息。
 6. 成功结果写入 `ai_cache` 并显示。
+
+`AiResultDialog.onStart` 按任务类型设置窗口：章节总结为 `setLayout(0.97f, 0.9f)`，划词为 `setLayout(0.97f, 0.72f)`；`dialog_ai_result.xml` 根布局 `match_parent`，中间 `ScrollView` 使用 `layout_height=0dp + layout_weight=1`，因此正文区域占满窗口剩余高度，而底部“复制、重新生成、关闭”始终固定可见。模拟器实测章节总结的 ScrollView 高度从旧的固定约 220dp（约 577px）增加到约 1055px。
 
 ### 章节正文读取、EPUB 与 TXT 兼容
 
@@ -75,7 +84,7 @@ keyFacts[]
 - 阅读菜单底栏由 `view_read_menu.xml` 和 `ReadMenu.kt` 驱动，现在与目录、听书、界面、设置并列显示“AI”按钮。
 - 单点底栏 AI 调用 `ReadMenu.CallBack.showAiChapterSummary()`，执行与右上角“AI 总结本章”相同的 `ReadBookActivity.showAiChapterSummary()`；长按调用 `openAiMemory()`，打开当前书的 `AiMemoryActivity`。底栏按钮的 `contentDescription` 为“AI 总结本章。长按打开结构化阅读记忆”。
 - 原有的阅读页右上角“AI 总结本章”“AI 阅读记忆”“和 AI 聊这本书”继续保留；自由对话从右上角和记忆页进入，底栏单击不再直接打开记忆页。
-- 记忆页标题下方放置 `HorizontalScrollView`，包含“进度、概述、事实、人物、关系、地点”六个固定按钮。点击按钮时，根据目标标题在滚动内容中的位置调用 `smoothScrollTo`，并扣除 8dp 的呼吸空间。
+- 记忆页标题下方放置 `HorizontalScrollView`，包含“进度、概述、脉络、人物、关系、地点、悬念”七个固定按钮。点击按钮时，根据目标标题在滚动内容中的位置调用 `smoothScrollTo`，并扣除 8dp 的呼吸空间；旧的“事实”主区块被降级到页尾，不再占据导航入口。
 
 ### AI 追赶
 
@@ -83,13 +92,15 @@ keyFacts[]
 2. 用户确认后，`AiCatchupManager.start` 读取本书、章节目录和已有记忆。起点是 `processedChapterIndex + 1`，目标是 `book.durChapterIndex` 限制在目录最后一项之内；两者之间的章节数显示在确认对话框中。
 3. 状态先写入 `ai_catchup_state`（`runId` 为本次启动时间），再用 `WorkManager` 的唯一工作名 `legado-ai-catchup-<hash(bookUrl)>` 入队 `AiCatchupWorker`。已有同书任务会被替换，旧 worker 的 `runId` 不再匹配，不能覆盖新状态。
 4. Worker 尝试用 `setForeground` 显示“AI 追赶”通知，然后执行 `AiCatchupRunner.run`。应用清单为 WorkManager 的 `SystemForegroundService` 声明了 `dataSync` 前台服务类型，适配 Android 14+。
-5. Runner 对每一章：
-   - 用 `AiMemoryRepository.loadChapterText` 读取正文：先调用 `BookHelp.getContent`（本地书会读取本地文件，在线书优先读取缓存）；在线书没有缓存时再用书源通过 `WebBook.getContentAwait` 获取并保存。正文清理 HTML 标签后使用。
-   - 卷名、空白章节或取不到正文的章节会被标记为已处理并跳过，计入 `skippedChapters`，不调用模型。
-   - 可用章节发送“已有记忆 JSON + 新增章节正文”给模型。正文最多 18000 字；超过时在提示中说明只提供开头部分，不要求模型推测后文。
-   - 模型返回 JSON 增量；解析、合并后写回 `ai_book_memory`，再按 `runId + status=running` 条件更新进度。
-6. 全部章节结束后状态变为 `completed`，并显示“已追上当前进度”。模型/网络错误会保存为 `failed` 和 `lastError`，从失败章节继续；取消或暂停时状态变为 `paused`，已经完成的章节不会重做。
-7. 用户在记忆页点“暂停追赶”会立即写入 `paused` 并取消该唯一工作。再次继续会从 `processedChapterIndex + 1` 重新入队；开始前仍会显示剩余章节数。
+5. Runner 按批次生成、按章序提交：
+   - 每批最多 `BATCH_SIZE = 4` 章。批次开始时读取一次 `memoryJson` 作为所有章节共享的记忆快照；每章在 `Dispatchers.IO` 的独立协程中并发读取正文并调用 `AiMemoryRepository.generateChapterPatch`，彼此不读写数据库。
+   - 正文读取仍用 `loadChapterText`：先 `BookHelp.getContent`，在线书无缓存时再用 `WebBook.getContentAwait` 并保存；卷名、空白和取不到正文的章节记为 Skipped，不计模型调用。
+   - 可用章节的输入是“记忆快照 + 本章正文”；正文最多 18000 字，超过时明确说明只提供开头部分。模型输出只包含 `events/characters/relationships/locations/questions` 增量，调用 `reasoning_effort="low"`。
+   - 等本批所有结果返回后，Runner 再检查 `runId` 和 `status=running`，然后在主流程里按章号升序处理：成功章调用 `applyChapterPatch`（重新读取当前 `memoryJson` → `AiMemoryMerger.merge` → 写回），跳过章调用 `markChapterProcessed`，每章完成后按 `runId + status=running` 条件更新进度和 `skippedChapters`。
+   - 合并按章节顺序进行，因此模型的返回先后不会改变时间线、人物当前状态或问题回收；同一批共享旧快照，跨批次会看到前一批已合并的结果。某章失败时，它之前的成功章已经按序写入，失败章和后面的结果留待重试；暂停或换 runId 时不再写入剩余批次结果。
+6. 全部章节处理完后，如果本次至少成功合并过一章，调用 `AiMemoryRepository.refreshSegmentSummary`：以旧的本段概述和按章节顺序的事件（最多 80 条，优先保留关键和最近事件）生成 80～220 字、最多 4 句的新概述，调用 `reasoning_effort="none"`。这是一次独立的投影刷新，不改变已整理章节数；刷新失败不会丢掉已合并的事件，只在 `lastError` 记录“本段概述暂未刷新”。
+7. 随后状态变为 `completed`，并显示“已追上当前进度”。模型/网络错误会保存为 `failed` 和 `lastError`，从失败章节继续；取消或暂停时状态变为 `paused`，已经完成的章节不会重做。
+8. 用户在记忆页点“暂停追赶”会立即写入 `paused` 并取消该唯一工作。再次继续会从 `processedChapterIndex + 1` 重新入队；开始前仍会显示剩余章节数。
 
 `AiCatchupManager` 没有为任务添加网络约束。模拟器中网络显示“已连接但未验证”时，WorkManager 的网络约束会把任务一直挂起；当前实现直接执行任务，由实际请求失败来呈现错误并允许重试。
 
@@ -98,29 +109,29 @@ keyFacts[]
 - `ai_book_memory` 中的 `memoryJson` 表示**当前活动分段**，从 `startChapterIndex` 开始。`ai_memory_checkpoints` 中的每一行是一个冻结的历史分段，范围 `[startChapterIndex, endChapterIndex]`，保存创建当时的 `memoryJson`。
 - `AiMemoryRepository.createCheckpoint(book, active, chapter)` 先校验 `active.processedChapterIndex == chapter.index` 且当前段至少处理过一章，然后在 `appDb.withTransaction` 中原子完成：插入历史分段（`endChapterIndex = chapter.index`）、把当前记忆 JSON 重置为空文档、`startChapterIndex = chapter.index + 1`、`processedChapterIndex = chapter.index`、清空 `processedChapterTitle`，并删除本书 `ai_catchup_state`。
 - 因此检查点之后的活动分段从“检查点的下一章”开始；之后的追赶仍走同一 `processedChapterIndex + 1` 逻辑，只把新增章节并入当前分段，不会读写旧分段。历史分段不再重新分析。
-- 记忆页的 `tv_segment_scope` 显示“当前段：第 X 章至第 Y 章”“当前段：从第 X 章开始，尚未整理”或“历史分段：第 X 章至第 Y 章”；`btn_segments` 打开单选列表（当前段 + 历史分段），选择历史分段后显示该分段的概述、人物、关系、地点和关键事实，隐藏追赶卡片并显示“返回当前段”。
+- 记忆页的 `tv_segment_scope` 显示“当前段：第 X 章至第 Y 章”“当前段：从第 X 章开始，尚未整理”或“历史分段：第 X 章至第 Y 章”；`btn_segments` 打开单选列表（当前段 + 历史分段），选择历史分段后显示该分段的概述、事件时间线、人物、关系、地点和悬念，隐藏追赶卡片并显示“返回当前段”。
 - “添加检查点”要求当前段已追上 `book.durChapterIndex`。未追上时弹出“请先追赶已读章节”并提供“去追赶”；追赶进行中不允许添加；当前段尚无内容或已整理到更后面的章节时会分别提示，不在错误位置切分。
 
 ### 结构化记忆提示词与展示
 
-`AiMemoryRepository` 的系统提示词要求模型在保持 JSON 增量输出的同时，优先保证记忆的可读性：
+`AiMemoryRepository` 现在使用两套提示词。`MEMORY_SYSTEM_PROMPT` 只生成单章增量：
 
-- `summary` 控制为 80～200 字、最多 3 句，按时间顺序写清起因、关键行动和结果，不逐句复述正文，不写“本章”“这一章”等元话语。
-- 人物只列本章直接出场且对剧情有作用的人，或身份、状态、阵营、位置发生明确变化的人；只被提到但没有新信息的名字不单列。人物说明用一句话写清作用或变化，不重复身份、状态和别名。
-- 人物关系只列本章明确发生、确认或改变的关系，关系类型使用 2～6 个字的稳定称谓；同一对人物、同一种关系不重复，不输出“两人认识”这类无信息量说明。
-- 地点只列本章直接出现且对情节有作用的地点；`parent` 只在上级地点明确时填写。
-- `keyFacts` 只写未被概述充分表达、今后值得记住的短事实，通常 0～4 条，不重复概述、人物简介或关系说明。
-- 人名、地名和关系称谓保持前后一致，别名放进 `aliases`，关系端点和人物字段使用最常用的正式姓名。
-- 没有变化的数据不要重复输出；没有内容的数组返回空数组，不为了凑数输出。`summary` 始终返回更新后的**当前分段**已读概述；提示词明确说明已有记忆只覆盖当前检查点分段内的已读章节，不得扩写成整本书的概述。
+- `events` 按正文发生顺序输出 0～4 条推动剧情的事件；`title` 6～20 字，`description` 30～90 字且必须有明确主语和动作，`cause`/`result` 只在正文明确给出时填写，`characters` 和 `location` 给出关联，`importance` 取 1～3（1 一般推进、2 关键转折、3 核心揭示或高潮）。
+- `characters` 只写身份、状态、阵营、位置或处境发生明确变化的人物，或首次出场且重要的人物；`description` 写本章做了什么，不写静态简历。
+- `relationships` 只写新建、确认、改变或结束的关系，使用 2～6 字关系称谓；`locations` 只写本章直接出现且有用的地点。应用用别名表、首尾章节和关系端点补齐维持连续。
+- `questions` 记录明确留下的疑问、目标或伏笔，或已有问题的进展/回收；已有问题在快照中带 id，关闭时沿用 id 并输出 `status="resolved"`；新问题 id 留空，由应用生成稳定 id。没有变化可返回空数组，不制造悬念。
+- 明确禁止输出全局 summary、keyFacts、schemaVersion、firstChapter 和 lastChapter，避免每章重写全局长文；同时禁止把同一件事拆成多条事件。
 
-`AiMemoryFormatter` 负责记忆页的展示格式：
+`SEGMENT_SUMMARY_SYSTEM_PROMPT` 只在整段追赶结束时调用一次：输入旧概述 + 按章序事件（最多 80 条），输出 80～220 字、最多 4 句的纯文本概述。`refreshSegmentSummary` 写回 `summary`，调用 `reasoning_effort="none"`，不再由每章模型维护全局概述。
 
-- 剧情概述保持单段；关键事实使用简单项目符号。
-- 人物以“姓名、身份、别名、状态、势力、位置、简介”为顺序，每个非空字段单独一行。
-- 人物关系显示为“人物甲 与 人物乙：关系类型”，并在下面单独列出“说明”和“状态”。
-- 地点按“名称、类型、上级地点、说明”分行显示。
+`AiMemoryFormatter` 负责把有结构的数据排成读者可以顺着看的内容：
 
-这样，页面上的结构化内容与模型输出规则保持同一方向：先给概览，再按人物、关系、地点查看细节，避免把多个字段塞进一个长括号里。
+- 本段概述保持单段；剧情脉络按每 10 章分组（如“第 1–10 章”），按 `(chapterIndex, order)` 排序，逐条显示 `第 N 章｜事件名`、经过、起因、结果、`人物` 与 `地点`，重要度 3 显示【关键】。
+- 线索与悬念按“未解在前、已解在后”和章节顺序展示，显示提出章节、最近更新/回收章节、状态、说明和相关人物。
+- 人物以“姓名、身份、别名、状态、势力、位置、简介、涉及章节”为顺序，并按首次出现章节排序；人物关系与地点同样显示首尾章节。
+- 旧 `keyFacts` 只在存在时显示，标题为“早期补充事实（旧版记录）”，放在页尾，不再作为新的主信息区。
+
+并行生成的提示词还明确：记忆快照是本批处理开始前的版本，可能不包含同批次其他章节；模型只输出本章增量。应用按章号串行合并，确保时间线和最终状态可复现。
 
 ### 自由对话
 
@@ -143,9 +154,9 @@ keyFacts[]
 - `app/src/main/java/io/legado/app/ai/AiConfigStore.kt`、`AiSecretStore.kt`：模型配置与 AES-256-GCM 密钥存储。
 - `AiProtocol.kt`、`AiClient.kt`、`AiRepository.kt`、`AiTextChunker.kt`：协议、请求、摘要缓存和分段。
 - `AiChapterTextLoader.kt`：按章节直接读取摘要正文、跳过导航/空页并向下一章查找。
-- `AiMemoryModels.kt`、`AiMemoryCodec.kt`、`AiMemoryMerger.kt`、`AiMemoryFormatter.kt`、`AiTextSanitizer.kt`：记忆结构、JSON、合并规则、展示格式和正文净化。
-- `AiMemoryRepository.kt`：章节正文读取、增量整理、标记跳过、检查点创建和重置数据。
-- `AiCatchupManager.kt`、`AiCatchupRunner.kt`、`AiCatchupWorker.kt`、`AiCatchupNotifications.kt`：WorkManager 追赶、断点状态、前台通知与条件更新。
+- `AiMemoryModels.kt`、`AiMemoryCodec.kt`、`AiMemoryMerger.kt`、`AiMemoryFormatter.kt`、`AiTextSanitizer.kt`：schemaVersion 2 记忆结构、事件与悬念编解码、排序合并、展示格式和正文净化。
+- `AiMemoryRepository.kt`：章节正文读取、并行章节增量生成、按章应用补丁、整段概述刷新、标记跳过、检查点创建和重置数据。
+- `AiCatchupManager.kt`、`AiCatchupRunner.kt`、`AiCatchupWorker.kt`、`AiCatchupNotifications.kt`：WorkManager 追赶、4 章一批并行生成/串行合并、断点状态、前台通知与条件更新。
 - `AiContextBuilder.kt`、`AiChatRepository.kt`：对话上下文、历史裁剪和请求。
 - `ui/ai/AiSettingsActivity.kt`、`AiResultDialog.kt`：第一阶段设置和结果对话框。
 - `ui/ai/AiMemoryActivity.kt`、`RelationshipGraphView.kt`、`AiChatActivity.kt`：记忆页、关系图和对话页。
@@ -165,9 +176,11 @@ keyFacts[]
 
 ## 成本与控制
 
-- 每个需要整理的章节调用一次模型；开始追赶前显示将处理的章节数，用户确认后才入队。
+- 每个需要整理的章节调用一次模型生成章节增量，整段结束后额外调用一次模型刷新本段概述；开始追赶前显示将处理的章节数，用户确认后才入队。
+- 每批最多 4 章同时生成增量（共享批次开始前的记忆快照），再按章号顺序合并。并发降低的是等待时间，不保证服务端费用降低；服务端限流时单章失败会保留此前成功章节并可重试。
 - 跳过章节不调用模型。没有自动追赶：阅读到新章节后需要用户再次在记忆页确认。
-- 单章记忆整理正文最多 18000 字；对话当前章节节选最多 6000 字。更长文本会被截断并在提示词中说明。
+- 单章记忆整理正文最多 18000 字；提示词快照只带最近 24 条事件、40 个人物/关系/地点、20 个未解问题和 20 条旧事实；对话当前章节节选最多 6000 字。更长文本会被截断并在提示词中说明。
+- 每段最多保留 240 条事件、40 条未解问题和 20 条已解问题；事件超限时优先保留重要度高的事件和最近事件。完整旧事实只在 `keyFacts` 遗留区保留，不再由新模型追加。
 - 对话最多携带最近 12 条历史，每条最多 6000 字；连续同角色消息会合并，以减少无效轮次。
 - 不内置 API Key，不提供共享模型额度。模型超时、HTTP 错误和 JSON 解析失败都会显示为错误，不自动无限重试。`AiClient.defaultHttpClient()` 的连接/读取/写入/整次调用超时分别为 20/300/120/600 秒；因思考强度字段被 400/422 拒绝时只做一次“去掉字段”的兼容重试。
 - 当前没有流式输出。
@@ -182,12 +195,12 @@ keyFacts[]
 
 ## 测试与验证
 
-单元测试共 33 个，其中 AI 测试 24 个。本轮新增 3 个：协议层 `reasoning_effort` 字段、`AiClient` 请求体实际携带该字段、TXT 等号包裹标题的匹配与作者话排除。主要测试类：
+单元测试共 35 个，其中 AI 测试 26 个。第五阶段新增 2 个 AI 测试（章节增量排序合并与问题回收、时间线与悬念格式化）；第四阶段新增 3 个（协议层 `reasoning_effort`、客户端请求体、TXT 包裹标题）。主要测试类：
 
 - `AiProtocolTest`：请求体、思考强度、响应文本、服务错误、摘要 JSON、划词 JSON、缓存键。
 - `AiTextChunkerTest`：短文本、长文本分段和分段上限。
 - `AiClientTest`：本机一次性 HTTP 服务，覆盖 Authorization、请求体、思考强度、响应和 401 映射。
-- `AiMemoryTest`：JSON 往返、非法/空更新、人物别名与首次章节、关系合并、未知关系端点补齐、概述保留、事实去重、HTML 清理、提示词要点的简洁性与范围、人物关系地点的分项排版。
+- `AiMemoryTest`：schemaVersion 2 的 events/questions JSON 往返、章节增量解析与空字段拒绝、事件按章节和章内顺序合并、问题按 id/文本更新并在后续章回收、人物别名与首尾章节、关系合并、未知关系端点补齐、旧格式概述/facts 兼容、新提示词约束、时间线分组、悬念未解优先和分项排版。
 - `AiContextBuilderTest`：已读上下文、当前章节省略标记、历史裁剪和连续用户消息合并。
 - `TxtTocSupportTest`：`===第一章 …===`、`新篇/终篇/番外` 等标题能识别，作者话不会误匹配。
 
@@ -198,6 +211,10 @@ keyFacts[]
 - 模拟模型服务日志确认摘要请求的 `reasoningEffort` 为 `"none"`，结构化追赶请求为 `"low"`。
 - 六章测试书：进度第 3 章追赶 1～3 章后创建检查点，界面显示当前段从第 4 章开始尚未整理；进度到第 6 章后仅追赶 4～6 章，再创建检查点，分段列表显示当前段第 7 章起、历史 4～6 章、历史 1～3 章；选择历史 1～3 章显示该段记忆并隐藏追赶卡片。数据库中当前段 `start=6, processed=5` 为空文档，历史范围为 0～2 与 3～5，记忆 JSON 独立。
 - 阅读页底栏 AI 单击摘要、长按打开记忆页均通过测试，按钮描述和单击行为已更新。
+- 总结窗口在 1080×1920 模拟器上宽约 97% 屏宽、高约 90% 屏高，结果 ScrollView 边界为约 1055px 高（旧固定区域约 577px）；窗口内标题、正文、复制、重新生成、关闭都可见，正文可滚动。
+- 八章测试书 + 模拟模型每次延迟 600ms：第 1～4 章请求在约 6ms 内同时到达，第 5～8 章在约 4ms 内同时到达，然后才发出 1 次 `reasoningEffort:"none"` 的本段概述刷新；从确认到 `completed|8|8` 实测 2.48 秒（若逐章串行至少约 5.4 秒）。
+- 并行测试书最终记忆：12 条事件按 `chapterIndex` 排序为 `0,1,1,2,3,3,4,5,5,6,7,7`；“谁拿走了钟面？”第 2 章提出并在第 4 章回收，“钟面藏在何处？”第 6 章提出并在第 8 章回收；林舟最后状态为“调查进度8”，顾言最终别名为“沈明远”、关系状态为“合作阶段8”。新数据 `keyFacts` 为空，`schemaVersion=2`。
+- 新结构检查点回归通过：八章完成后创建检查点，当前段从第 9 章开始尚未整理，历史第 1～8 章仍展示完整概述、事件和悬念；旧版 v1 记忆不崩溃，时间线显示空状态，旧事实只出现在“早期补充事实（旧版记录）”。
 - 此前阶段已验证的 AI 设置、连接测试、章节摘要缓存/重新生成、划词处理、记忆快速跳转、分项排版、人物关系图、对话上下文与持久化、暂停/继续/失败重试、WorkManager 前台通知继续保留。
 - 模拟器运行时通过 `adb reverse` 连接本机模拟模型服务，未调用真实第三方模型。真实模型的输出质量和费用取决于用户配置的服务。
 
@@ -205,7 +222,7 @@ keyFacts[]
 
 ## 后续路线
 
-1. 为记忆检索和长章节截断增加更细的分段/增量策略，降低单次请求的提示词长度。
+1. 在长段事件接近 240 条上限时，每 20 章生成可回溯关键事件 id 的 arc 摘要，并对旧版 keyFacts 做按需归类迁移。
 2. 支持流式输出和更多模型协议，继续由用户自备配置。
 3. 为在线书源正文获取失败提供更明确的手动重试与单章状态。
 4. 增加记忆导出/备份能力，并评估与上游 WebDAV 备份的隔离方式。

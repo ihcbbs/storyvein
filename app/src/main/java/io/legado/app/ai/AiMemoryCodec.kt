@@ -6,6 +6,8 @@ import com.google.gson.JsonObject
 
 object AiMemoryCodec {
 
+    const val CURRENT_SCHEMA_VERSION = 2
+
     fun parseDocument(raw: String?): AiMemoryDocument {
         if (raw.isNullOrBlank()) return AiMemoryDocument()
         val obj = runCatching {
@@ -19,6 +21,8 @@ object AiMemoryCodec {
             ?: throw AiRequestException("模型返回的记忆更新不是有效 JSON。请重试。")
         val document = parseObject(obj)
         val hasUpdate = document.summary.isNotBlank() ||
+            document.events.isNotEmpty() ||
+            document.questions.isNotEmpty() ||
             document.characters.isNotEmpty() ||
             document.relationships.isNotEmpty() ||
             document.locations.isNotEmpty() ||
@@ -29,9 +33,69 @@ object AiMemoryCodec {
         return document
     }
 
+    fun parseChapterPatch(raw: String): AiMemoryDocument {
+        val obj = AiProtocol.extractJsonObject(raw)
+            ?: throw AiRequestException("模型返回的章节增量不是有效 JSON。请重试。")
+        val expectedKeys = setOf("events", "characters", "relationships", "locations", "questions")
+        if (obj.keySet().none { it in expectedKeys }) {
+            throw AiRequestException("模型返回的章节增量缺少约定字段。请重试。")
+        }
+        val parsed = parseObject(obj)
+        return AiMemoryDocument(
+            schemaVersion = CURRENT_SCHEMA_VERSION,
+            summary = "",
+            events = parsed.events,
+            questions = parsed.questions,
+            characters = parsed.characters,
+            relationships = parsed.relationships,
+            locations = parsed.locations,
+            keyFacts = emptyList()
+        )
+    }
+
     fun toJson(document: AiMemoryDocument): String {
         val root = JsonObject()
+        root.addProperty("schemaVersion", document.schemaVersion)
         root.addProperty("summary", document.summary)
+        root.add(
+            "events",
+            JsonArray().apply {
+                document.events.forEach { event ->
+                    add(
+                        JsonObject().apply {
+                            addProperty("chapterIndex", event.chapterIndex)
+                            addProperty("order", event.order)
+                            addProperty("title", event.title)
+                            addProperty("description", event.description)
+                            addProperty("cause", event.cause)
+                            addProperty("result", event.result)
+                            addStringArray("characters", event.characters)
+                            addProperty("location", event.location)
+                            addProperty("importance", event.importance)
+                        }
+                    )
+                }
+            }
+        )
+        root.add(
+            "questions",
+            JsonArray().apply {
+                document.questions.forEach { question ->
+                    add(
+                        JsonObject().apply {
+                            addProperty("id", question.id)
+                            addProperty("question", question.question)
+                            addProperty("description", question.description)
+                            addProperty("status", question.status)
+                            addProperty("openedChapter", question.openedChapter)
+                            addProperty("lastChapter", question.lastChapter)
+                            addProperty("resolvedChapter", question.resolvedChapter)
+                            addStringArray("characters", question.characters)
+                        }
+                    )
+                }
+            }
+        )
         root.add(
             "characters",
             JsonArray().apply {
@@ -92,6 +156,41 @@ object AiMemoryCodec {
     }
 
     private fun parseObject(obj: JsonObject): AiMemoryDocument {
+        val events = obj.array("events").mapNotNull { element ->
+            if (!element.isJsonObject) return@mapNotNull null
+            val item = element.asJsonObject
+            AiMemoryEvent(
+                chapterIndex = item.intValue("chapterIndex"),
+                order = item.intValue("order", 0),
+                title = item.string("title", 80),
+                description = item.string("description", 500),
+                cause = item.string("cause", 300),
+                result = item.string("result", 300),
+                characters = item.stringArray("characters", 80),
+                location = item.string("location", 80),
+                importance = item.intValue("importance", 2).coerceIn(1, 3)
+            )
+        }
+        val questions = obj.array("questions").mapNotNull { element ->
+            if (!element.isJsonObject) return@mapNotNull null
+            val item = element.asJsonObject
+            val question = item.string("question", 300)
+            if (question.isEmpty()) return@mapNotNull null
+            AiMemoryQuestion(
+                id = item.string("id", 80),
+                question = question,
+                description = item.string("description", 600),
+                status = if (item.string("status", 20).equals("resolved", ignoreCase = true)) {
+                    AiMemoryQuestionStatus.RESOLVED
+                } else {
+                    AiMemoryQuestionStatus.OPEN
+                },
+                openedChapter = item.intValue("openedChapter"),
+                lastChapter = item.intValue("lastChapter"),
+                resolvedChapter = item.intValue("resolvedChapter"),
+                characters = item.stringArray("characters", 80)
+            )
+        }
         val characters = obj.array("characters").mapNotNull { element ->
             when {
                 element.isJsonPrimitive -> {
@@ -169,7 +268,10 @@ object AiMemoryCodec {
             }
             .orEmpty()
         return AiMemoryDocument(
+            schemaVersion = obj.intValue("schemaVersion", 1),
             summary = obj.string("summary", 2000),
+            events = events,
+            questions = questions,
             characters = characters,
             relationships = relationships,
             locations = locations,
@@ -180,10 +282,10 @@ object AiMemoryCodec {
     private fun JsonObject.string(key: String, maxLength: Int): String =
         get(key)?.takeIf { it.isJsonPrimitive }?.asString?.clean(maxLength).orEmpty()
 
-    private fun JsonObject.intValue(key: String): Int =
+    private fun JsonObject.intValue(key: String, default: Int = -1): Int =
         get(key)?.takeIf { it.isJsonPrimitive }?.let {
             runCatching { it.asInt }.getOrNull()
-        } ?: -1
+        } ?: default
 
     private fun JsonObject.array(key: String): List<JsonElement> =
         get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.toList().orEmpty()

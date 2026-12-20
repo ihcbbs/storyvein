@@ -45,12 +45,12 @@
                 android:text="@string/ai_memory_nav_summary" />
 
             <TextView
-                android:id="@+id/nav_facts"
+                android:id="@+id/nav_timeline"
                 style="@style/AiMemoryNavChip"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
                 android:layout_marginEnd="8dp"
-                android:text="@string/ai_memory_nav_facts" />
+                android:text="@string/ai_memory_nav_timeline" />
 
             <TextView
                 android:id="@+id/nav_characters"
@@ -75,6 +75,14 @@
                 android:layout_height="36dp"
                 android:layout_marginEnd="8dp"
                 android:text="@string/ai_memory_nav_locations" />
+
+            <TextView
+                android:id="@+id/nav_questions"
+                style="@style/AiMemoryNavChip"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/ai_memory_nav_questions" />
         </LinearLayout>
     </HorizontalScrollView>
 
@@ -242,17 +250,17 @@
                 android:textSize="15sp" />
 
             <TextView
-                android:id="@+id/tv_facts_heading"
+                android:id="@+id/tv_timeline_heading"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:text="@string/ai_memory_facts_heading"
+                android:text="@string/ai_memory_timeline_heading"
                 android:textColor="@color/primaryText"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tv_facts"
+                android:id="@+id/tv_timeline"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
@@ -320,6 +328,46 @@
 
             <TextView
                 android:id="@+id/tv_locations"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingMultiplier="1.2"
+                android:textColor="@color/primaryText"
+                android:textIsSelectable="true"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/tv_questions_heading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/ai_memory_questions_heading"
+                android:textColor="@color/primaryText"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_questions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingMultiplier="1.2"
+                android:textColor="@color/primaryText"
+                android:textIsSelectable="true"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/tv_facts_heading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="@string/ai_memory_facts_heading"
+                android:textColor="@color/primaryText"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_facts"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"

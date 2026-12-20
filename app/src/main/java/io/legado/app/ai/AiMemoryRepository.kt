@@ -19,53 +19,62 @@ object AiMemoryRepository {
     )
 
     internal val MEMORY_SYSTEM_PROMPT = """
-        你是严谨的中文小说阅读记忆整理助手。只依据下面提供的“已有阅读记忆”和“新增章节正文”整理信息，不得推测未提供的后续剧情，不引入外部知识，也不要把推测写成事实。已有记忆只覆盖当前检查点分段内此前的已读章节；你只能把新增章节的信息并入当前分段，不要把它扩写成整本书的概述。请使用简体中文，严格只输出一个 JSON 对象，不要输出 Markdown 代码围栏、解释或任何额外文字。
+        你是严谨的中文小说阅读记忆整理助手。每次只处理一章，根据“阅读记忆快照”和“新增章节正文”输出这一章的增量，供应用按章节顺序合并。不得推测未提供的后续剧情，不引入外部知识，也不能把推测写成事实。请只输出一个 JSON 对象，不要输出 Markdown 代码围栏、解释或额外文字。
 
-        整理目标：让整本书的结构化记忆保持清晰、克制、可读。请遵守以下规则：
-        1. summary 写更新后的当前分段已读剧情概述：用 80～200 字、最多 3 句的连贯段落，按时间顺序交代起因、关键行动和结果；保留旧概述中仍然有效的主线，不逐句复述正文，不评价文笔，不写“本章”“这一章”等元话语。
-        2. characters 只列本章直接出场且对剧情有作用的人物，或身份、状态、阵营、位置发生明确变化的人物。仅在对话或回忆里被提到、但没有新信息的名字不要单列。description 用一句话写清此人的作用或变化，不要重复身份、状态和别名；没有变化的字段留空字符串，不要重复输出旧资料。
-        3. relationships 只列本章明确发生、确认或改变的关系。type 使用 2～6 个字的稳定关系称谓，例如“师徒”“邻居”“敌对”“合作”“亲属”。同一对人物、同一种关系不要重复；description 只写本章新增的变化，不写“两人认识”这类没有信息量的话。
-        4. locations 只列本章直接出现且对情节有作用的地点。parent 只在上级地点明确时填写；description 用一句话写地点在情节中的作用，不重复类型或上级地点。
-        5. keyFacts 只写尚未被 summary 充分表达、且今后值得记住的短事实，每条一句话，通常 0～4 条；不要重复 summary、人物简介或关系说明中已有的内容。
-        6. 人名、地名和关系称谓保持前后一致。人物有常用别名时，把别名放进 aliases；关系端点和人物字段使用最常用的正式姓名。firstChapter 和 lastChapter 不需要输出。
-        7. characters、relationships、locations、keyFacts 只输出本章新增或发生变化的内容；没有内容的数组返回空数组，不要为了凑数输出。summary 必须返回更新后的当前分段已读概述。
+        目标：让长篇小说的记忆有先后顺序、有明确主体、有因果关系，而不是散乱事实的堆砌。请严格遵守：
+        1. events 是本章的故事脉络：按正文发生的先后输出 0～4 条真正推动剧情的事件。title 是 6～20 个字的事件名；description 用 30～90 字写清“谁做了什么，结果怎样”，必须有明确主语和动作，不写“本章”“这一章”或评价。cause 只写正文明确给出的起因，result 只写直接结果，没有依据时留空字符串。characters 写事件直接涉及的人物，优先使用记忆快照中最常用的姓名；location 写明确地点，否则留空。importance 取 1～3：1 是一般推进，2 是关键冲突或转折，3 是核心揭示、高潮或重大改变。不要重复已有事件，也不要把同一件事拆成多条。
+        2. characters 只列本章身份、状态、阵营、位置或处境发生明确变化的人物，或首次直接出场且重要的人物。description 写“本章做了什么或发生了什么变化”，不要写静态简历；没有变化的字段留空字符串。人物的 firstChapter 和 lastChapter 不用输出，应用会记录。
+        3. relationships 只列本章明确新建、确认、改变或结束的关系。type 用 2～6 个字的稳定称谓；description 写本章的关系变化，status 写当前状态。同一对人物、同一种关系不要重复；关系端点使用规范姓名。
+        4. locations 只列本章直接出现且对情节有作用的地点。parent 只在上级地点明确时填写；description 写地点在本章的作用，不重复类型。
+        5. questions 记录本章明确留下的疑问、目标或伏笔，或对已有问题的进展与回收。已有未解问题会在记忆快照中带 id：若本章没有实质进展可以保留原样不输出；若需要更新或回收，必须带同一 id，question 保持原题或更精炼，status 用 "open" 或 "resolved"。新问题的 id 留空字符串。description 写当前已知信息和未解点；characters 写相关人物。不要凭空制造悬念。
+        6. 没有变化或没有内容的数组返回 []，不要为了凑数输出。不要输出 summary、keyFacts、schemaVersion、firstChapter 或 lastChapter；应用只接收本章增量，并由应用统一合并。
+        7. 所有人名、地名和关系称谓保持前后一致；同一人物在本章的变化只输出一次；使用简体中文。
 
-        JSON 结构：{"summary":"更新后的已读剧情概述（当前分段，80～200字）","characters":[{"name":"姓名","aliases":["别名"],"role":"身份","status":"当前状态","faction":"所属势力","location":"当前位置","description":"此人的作用或变化"}],"relationships":[{"from":"人物甲","to":"人物乙","type":"关系类型","description":"本章关系变化","status":"当前状态"}],"locations":[{"name":"地点名","kind":"地点类型","parent":"上级地点","description":"地点在情节中的作用"}],"keyFacts":["一条尚未被概述覆盖的关键事实"]}
+        JSON 结构：{"events":[{"title":"事件名","description":"谁做了什么，结果怎样","cause":"明确起因或空","result":"明确结果或空","characters":["人物甲"],"location":"地点或空","importance":2}],"characters":[{"name":"姓名","aliases":["别名"],"role":"身份","status":"当前状态","faction":"所属势力","location":"当前位置","description":"本章变化"}],"relationships":[{"from":"人物甲","to":"人物乙","type":"关系类型","description":"本章变化","status":"当前状态"}],"locations":[{"name":"地点名","kind":"地点类型","parent":"上级地点","description":"本章作用"}],"questions":[{"id":"已有问题id或空","question":"疑问","description":"线索现状","status":"open","characters":["相关人物"]}]}
+    """.trimIndent()
+
+    internal val SEGMENT_SUMMARY_SYSTEM_PROMPT = """
+        你是中文小说阅读摘要助手。请根据下面的“旧的本段概述”和按章节顺序整理的事件，写一段更新后的当前分段剧情概述。只使用提供的记忆材料，不推测未读剧情，不引入外部知识，不把事件扩写成原文没有的内容。使用简体中文，写 80～220 字、最多 4 句的连贯段落，按时间顺序交代主线变化，保留旧概述中仍然有效的信息；不逐条罗列事件，不评价文笔，不写“本章”“这一章”等元话语。只输出纯文本，不要 JSON、Markdown 或标题。
     """.trimIndent()
 
     private val client = AiClient()
 
-    suspend fun updateMemoryForChapter(
-        config: AiConfig,
-        book: Book,
-        chapter: BookChapter,
-        rawText: String
-    ): AiBookMemory {
+    private fun requireConfigured(config: AiConfig): AiConfig {
         val normalized = config.normalized()
         if (!normalized.isConfigured) {
             throw AiConfigException("请先填写接口地址和模型名称。")
         }
+        return normalized
+    }
+
+    suspend fun generateChapterPatch(
+        config: AiConfig,
+        book: Book,
+        chapter: BookChapter,
+        rawText: String,
+        memorySnapshot: AiMemoryDocument
+    ): AiMemoryDocument {
+        val normalized = requireConfigured(config)
         val plainText = AiTextSanitizer.toPlainText(rawText)
         if (plainText.isEmpty()) {
             throw AiRequestException("章节正文为空，无法整理阅读记忆。")
         }
         val clipped = plainText.take(MAX_MEMORY_CHAPTER_CHARS)
         val truncated = clipped.length < plainText.length
-        val existing = appDb.aiBookMemoryDao.get(book.bookUrl)
-        val currentDocument = AiMemoryCodec.parseDocument(existing?.memoryJson)
-        val currentDocumentJson = AiMemoryCodec.toJson(currentDocument)
         val userMessage = buildString {
             append("书名：").append(book.name).append('\n')
             append("作者：").append(book.author).append('\n')
             append("新增章节：第 ").append(chapter.index + 1).append(" 章 ")
                 .append(chapter.title).append('\n')
+            append("说明：以下记忆快照是本轮并行处理开始前的版本，可能不包含同批次的其他章节；只输出本章相对该快照的增量。\n")
             if (truncated) {
                 append("说明：本章超过 ").append(MAX_MEMORY_CHAPTER_CHARS)
                     .append(" 字，以下只提供开头部分，请不要推测未提供的后半部分。\n")
             }
-            append("\n已有阅读记忆：\n").append(currentDocumentJson).append('\n')
+            append("\n已有阅读记忆（JSON）：\n")
+                .append(AiMemoryCodec.toJson(compactForPrompt(memorySnapshot))).append('\n')
             append("\n新增章节正文：\n").append(clipped)
-            append("\n\n请只输出本章增量 JSON，并且必须包含更新后的 summary。")
+            append("\n\n请只输出本章增量 JSON，不要输出 summary、keyFacts、firstChapter 或 lastChapter。")
         }
         val raw = client.chat(
             normalized,
@@ -75,7 +84,17 @@ object AiMemoryRepository {
             ),
             reasoningEffort = AiReasoningEffort.LOW
         )
-        val patch = AiMemoryCodec.parseModelPatch(raw)
+        return AiMemoryCodec.parseChapterPatch(raw)
+    }
+
+    suspend fun applyChapterPatch(
+        book: Book,
+        chapter: BookChapter,
+        patch: AiMemoryDocument,
+        model: String
+    ): AiBookMemory {
+        val existing = appDb.aiBookMemoryDao.get(book.bookUrl)
+        val currentDocument = AiMemoryCodec.parseDocument(existing?.memoryJson)
         val merged = AiMemoryMerger.merge(currentDocument, patch, chapter.index)
         val previousProcessed = existing?.processedChapterIndex ?: -1
         val shouldAdvance = chapter.index > previousProcessed
@@ -85,10 +104,87 @@ object AiMemoryRepository {
             processedChapterIndex = if (shouldAdvance) chapter.index else previousProcessed,
             processedChapterTitle = if (shouldAdvance) chapter.title else existing?.processedChapterTitle,
             updatedAt = System.currentTimeMillis(),
+            model = model
+        )
+        appDb.aiBookMemoryDao.upsert(updated)
+        return updated
+    }
+
+    suspend fun updateMemoryForChapter(
+        config: AiConfig,
+        book: Book,
+        chapter: BookChapter,
+        rawText: String
+    ): AiBookMemory {
+        val normalized = requireConfigured(config)
+        val snapshot = AiMemoryCodec.parseDocument(appDb.aiBookMemoryDao.get(book.bookUrl)?.memoryJson)
+        val patch = generateChapterPatch(normalized, book, chapter, rawText, snapshot)
+        return applyChapterPatch(book, chapter, patch, normalized.model)
+    }
+
+    suspend fun refreshSegmentSummary(
+        config: AiConfig,
+        bookName: String,
+        memory: AiBookMemory
+    ): AiBookMemory {
+        val normalized = requireConfigured(config)
+        val document = AiMemoryCodec.parseDocument(memory.memoryJson)
+        if (document.events.isEmpty()) return memory
+        val events = eventsForSummary(document.events)
+        val eventText = events.joinToString("\n") { event ->
+            buildString {
+                append("第 ").append(event.chapterIndex + 1).append(" 章｜")
+                if (event.title.isNotBlank()) append(event.title).append("：")
+                append(event.description)
+                if (event.cause.isNotBlank()) append("；起因：").append(event.cause)
+                if (event.result.isNotBlank()) append("；结果：").append(event.result)
+            }
+        }
+        val userMessage = buildString {
+            append("书名：").append(bookName).append('\n')
+            append("旧的本段概述：").append(document.summary.ifBlank { "暂无" }).append('\n')
+            append("\n按章节顺序的事件：\n").append(eventText)
+            append("\n\n请输出更新后的本段剧情概述。")
+        }
+        val raw = client.chat(
+            normalized,
+            listOf(
+                AiChatMessage("system", SEGMENT_SUMMARY_SYSTEM_PROMPT),
+                AiChatMessage("user", userMessage)
+            ),
+            reasoningEffort = AiReasoningEffort.NONE
+        ).trim()
+        if (raw.isBlank()) {
+            throw AiRequestException("模型没有返回本段概述，请稍后重试。")
+        }
+        val updated = memory.copy(
+            memoryJson = AiMemoryCodec.toJson(document.copy(summary = raw.take(600))),
+            updatedAt = System.currentTimeMillis(),
             model = normalized.model
         )
         appDb.aiBookMemoryDao.upsert(updated)
         return updated
+    }
+
+    private fun compactForPrompt(document: AiMemoryDocument): AiMemoryDocument =
+        document.copy(
+            events = document.events.takeLast(24),
+            characters = document.characters.sortedByDescending { it.lastChapter }.take(40),
+            relationships = document.relationships.sortedByDescending { it.lastChapter }.take(40),
+            locations = document.locations.sortedByDescending { it.lastChapter }.take(40),
+            questions = document.questions
+                .filter { it.status == AiMemoryQuestionStatus.OPEN }.take(20),
+            keyFacts = document.keyFacts.take(20)
+        )
+
+    private fun eventsForSummary(events: List<AiMemoryEvent>): List<AiMemoryEvent> {
+        val ordered = events.sortedWith(compareBy({ it.chapterIndex }, { it.order }))
+        if (ordered.size <= 80) return ordered
+        val important = ordered.filter { it.importance >= 3 }.takeLast(40)
+        val recent = ordered.takeLast(60)
+        return (important + recent)
+            .distinctBy { "${it.chapterIndex}|${it.order}|${it.title}" }
+            .sortedWith(compareBy({ it.chapterIndex }, { it.order }))
     }
 
     suspend fun markChapterProcessed(book: Book, chapter: BookChapter): AiBookMemory {

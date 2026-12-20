@@ -61,10 +61,11 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             }
         }
         binding.navSummary.setOnClickListener { scrollToAnchor(binding.tvSummaryHeading) }
-        binding.navFacts.setOnClickListener { scrollToAnchor(binding.tvFactsHeading) }
+        binding.navTimeline.setOnClickListener { scrollToAnchor(binding.tvTimelineHeading) }
         binding.navCharacters.setOnClickListener { scrollToAnchor(binding.tvCharactersHeading) }
         binding.navRelations.setOnClickListener { scrollToAnchor(binding.tvRelationsHeading) }
         binding.navLocations.setOnClickListener { scrollToAnchor(binding.tvLocationsHeading) }
+        binding.navQuestions.setOnClickListener { scrollToAnchor(binding.tvQuestionsHeading) }
     }
 
     override fun onResume() {
@@ -178,8 +179,20 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         binding.tvSummary.text = document.summary.ifBlank {
             getString(R.string.ai_memory_empty_summary)
         }
+        binding.tvTimeline.text = if (document.events.isEmpty()) {
+            getString(R.string.ai_memory_empty_timeline)
+        } else {
+            AiMemoryFormatter.formatTimeline(document.events)
+        }
+        binding.tvQuestions.text = if (document.questions.isEmpty()) {
+            getString(R.string.ai_memory_empty_questions)
+        } else {
+            AiMemoryFormatter.formatQuestions(document.questions)
+        }
+        binding.tvFactsHeading.isVisible = document.keyFacts.isNotEmpty()
+        binding.tvFacts.isVisible = document.keyFacts.isNotEmpty()
         binding.tvFacts.text = if (document.keyFacts.isEmpty()) {
-            getString(R.string.ai_memory_empty_facts)
+            ""
         } else {
             AiMemoryFormatter.formatFacts(document.keyFacts)
         }
