@@ -1410,4 +1410,9 @@
     <string name="ai_memory_delete_checkpoint_confirm">删除</string>
     <string name="ai_memory_delete_checkpoint_done">检查点已删除。</string>
     <string name="ai_memory_delete_checkpoint_failed">删除检查点失败：%1$s</string>
+    <string name="ai_chapter_summary_previous">上一章</string>
+    <string name="ai_chapter_summary_next">下一章</string>
+    <string name="ai_chapter_summary_unnamed">第 %1$d 章</string>
+    <string name="ai_chapter_no_previous_readable">前面没有找到可总结的正文。</string>
+    <string name="ai_chapter_no_next_readable">后面没有找到可总结的正文。</string>
 </resources>

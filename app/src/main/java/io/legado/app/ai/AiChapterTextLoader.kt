@@ -40,6 +40,21 @@ object AiChapterTextLoader {
             null
         }
 
+    suspend fun findPreviousReadableChapter(bookUrl: String, startIndex: Int): BookChapter? =
+        withContext(Dispatchers.IO) {
+            val book = appDb.bookDao.getBook(bookUrl) ?: return@withContext null
+            val chapters = appDb.bookChapterDao.getChapterList(bookUrl)
+            if (chapters.isEmpty()) return@withContext null
+            val start = startIndex.coerceIn(0, chapters.lastIndex)
+            val end = (start - MAX_LOOKAHEAD).coerceAtLeast(0)
+            for (index in start downTo end) {
+                val chapter = chapters[index]
+                if (chapter.isVolume) continue
+                if (loadProcessed(book, chapter) != null) return@withContext chapter
+            }
+            null
+        }
+
     private suspend fun loadProcessed(book: Book, chapter: BookChapter): String? {
         val raw = AiMemoryRepository.loadChapterText(book, chapter) ?: return null
         val processed = runCatching {

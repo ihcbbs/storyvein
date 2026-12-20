@@ -13,6 +13,7 @@ import io.legado.app.ai.AiRequestException
 import io.legado.app.ai.AiResult
 import io.legado.app.ai.AiSelectionMode
 import io.legado.app.base.BaseDialogFragment
+import io.legado.app.data.appDb
 import io.legado.app.databinding.DialogAiResultBinding
 import io.legado.app.model.ReadBook
 import io.legado.app.utils.sendToClip
@@ -28,6 +29,12 @@ class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
     private val binding by viewBinding(DialogAiResultBinding::bind)
     private var taskJob: Job? = null
     private var lastResult: AiResult? = null
+    private var currentChapterIndex = 0
+    private var currentChapterTitle = ""
+    private var chapterCount = 0
+    private var chapterNavigationReady = false
+    private var loading = false
+    private var resolvingChapter = false
 
     override fun onStart() {
         super.onStart()
@@ -37,6 +44,9 @@ class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
         val task = arguments?.getString(ARG_TASK)
+        val isChapterSummary = task == TASK_CHAPTER
+        currentChapterIndex = arguments?.getInt(ARG_CHAPTER_INDEX) ?: 0
+        currentChapterTitle = arguments?.getString(ARG_CHAPTER_TITLE).orEmpty()
         binding.tvAiTitle.setText(
             when (task) {
                 TASK_CHAPTER -> R.string.ai_chapter_summary_title
@@ -48,16 +58,28 @@ class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
         binding.btnAiClose.setOnClickListener { dismissAllowingStateLoss() }
         binding.btnAiCopy.setOnClickListener { copyResult() }
         binding.btnAiRegenerate.setOnClickListener { load(force = true) }
+        binding.btnAiPreviousChapter.setOnClickListener { navigateChapter(-1) }
+        binding.btnAiNextChapter.setOnClickListener { navigateChapter(1) }
+        binding.llAiChapterNav.isVisible = isChapterSummary
+        binding.tvAiChapterTitle.isVisible = isChapterSummary
+        updateChapterNavigation()
+        if (isChapterSummary) {
+            updateChapterHeading()
+            loadChapterNavigationBounds()
+        }
         load(force = false)
     }
 
     private fun load(force: Boolean) {
         taskJob?.cancel()
+        loading = true
+        updateChapterNavigation()
         lastResult = null
         binding.pbAiLoading.isVisible = true
         binding.btnAiCopy.isEnabled = false
         binding.btnAiRegenerate.isEnabled = false
         binding.tvAiResult.text = ""
+        binding.svAiResult.scrollTo(0, 0)
         binding.tvAiStatus.setText(loadingMessageRes())
         taskJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -67,14 +89,16 @@ class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
                 }
                 val result = when (arguments?.getString(ARG_TASK)) {
                     TASK_CHAPTER -> {
+                        val chapterIndex = currentChapterIndex
+                        val chapterTitle = currentChapterTitle
                         val text = currentChapterText()
                             ?: throw AiRequestException(getString(R.string.ai_chapter_unavailable))
                         AiRepository.summarizeChapter(
                             config = config,
                             bookUrl = arguments?.getString(ARG_BOOK_URL).orEmpty(),
                             bookName = arguments?.getString(ARG_BOOK_NAME).orEmpty(),
-                            chapterIndex = arguments?.getInt(ARG_CHAPTER_INDEX) ?: 0,
-                            chapterTitle = arguments?.getString(ARG_CHAPTER_TITLE).orEmpty(),
+                            chapterIndex = chapterIndex,
+                            chapterTitle = chapterTitle,
                             rawText = text,
                             force = force
                         )
@@ -111,11 +135,84 @@ class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
                 binding.tvAiStatus.setText(R.string.ai_result_failed)
                 binding.tvAiResult.text = e.message ?: getString(R.string.ai_generic_failed)
             } finally {
+                loading = false
                 binding.pbAiLoading.isVisible = false
                 binding.btnAiRegenerate.isEnabled = true
+                updateChapterNavigation()
             }
         }
     }
+
+    private fun loadChapterNavigationBounds() {
+        val bookUrl = arguments?.getString(ARG_BOOK_URL).orEmpty()
+        viewLifecycleOwner.lifecycleScope.launch {
+            chapterCount = runCatching {
+                appDb.bookChapterDao.getChapterList(bookUrl).size
+            }.getOrDefault(0)
+            chapterNavigationReady = true
+            updateChapterNavigation()
+        }
+    }
+
+    private fun navigateChapter(delta: Int) {
+        if (!isChapterSummaryTask() || !chapterNavigationReady || loading || resolvingChapter) return
+        val searchStart = currentChapterIndex + delta
+        if (searchStart !in 0 until chapterCount) return
+        resolvingChapter = true
+        updateChapterNavigation()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val bookUrl = arguments?.getString(ARG_BOOK_URL).orEmpty()
+            val target = try {
+                if (delta < 0) {
+                    AiChapterTextLoader.findPreviousReadableChapter(bookUrl, searchStart)
+                } else {
+                    AiChapterTextLoader.findReadableChapter(bookUrl, searchStart)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (target == null) {
+                resolvingChapter = false
+                updateChapterNavigation()
+                toastOnUi(
+                    if (delta < 0) R.string.ai_chapter_no_previous_readable
+                    else R.string.ai_chapter_no_next_readable
+                )
+                return@launch
+            }
+            currentChapterIndex = target.index
+            currentChapterTitle = target.title
+            arguments?.putInt(ARG_CHAPTER_INDEX, target.index)
+            arguments?.putString(ARG_CHAPTER_TITLE, target.title)
+            updateChapterHeading()
+            resolvingChapter = false
+            load(force = false)
+        }
+    }
+
+    private fun updateChapterHeading() {
+        val title = currentChapterTitle.trim()
+        binding.tvAiChapterTitle.text = if (title.isEmpty()) {
+            getString(R.string.ai_chapter_summary_unnamed, currentChapterIndex + 1)
+        } else {
+            title
+        }
+    }
+
+    private fun updateChapterNavigation() {
+        val chapterTask = isChapterSummaryTask()
+        binding.llAiChapterNav.isVisible = chapterTask
+        binding.tvAiChapterTitle.isVisible = chapterTask
+        if (!chapterTask) return
+        val canNavigate = chapterNavigationReady && !loading && !resolvingChapter
+        binding.btnAiPreviousChapter.isEnabled = canNavigate && currentChapterIndex > 0
+        binding.btnAiNextChapter.isEnabled = canNavigate && currentChapterIndex < chapterCount - 1
+    }
+
+    private fun isChapterSummaryTask(): Boolean =
+        arguments?.getString(ARG_TASK) == TASK_CHAPTER
 
     private fun loadingMessageRes(): Int = when (arguments?.getString(ARG_TASK)) {
         TASK_CHAPTER -> R.string.ai_chapter_summary_loading
@@ -126,7 +223,7 @@ class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
 
     private suspend fun currentChapterText(): String? {
         val bookUrl = arguments?.getString(ARG_BOOK_URL).orEmpty()
-        val chapterIndex = arguments?.getInt(ARG_CHAPTER_INDEX) ?: 0
+        val chapterIndex = currentChapterIndex
         val currentChapter = ReadBook.curTextChapter
         if (ReadBook.book?.bookUrl == bookUrl && currentChapter?.chapter?.index == chapterIndex) {
             val currentText = currentChapter.getContent().trim()
