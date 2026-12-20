@@ -281,6 +281,17 @@ class AiMemoryTest {
     }
 
     @Test
+    fun orphanSegmentBoundaryFallsBackToPreviousCheckpointOrStart() {
+        // 只有 start=207 却没有结尾为 206 的检查点：这是异常孤立边界，应从第 1 章补齐。
+        assertEquals(0, AiCatchupManager.resolveEffectiveStart(207, emptyList()))
+        // 有效检查点边界：结束章 206 正好衔接 start=207，保持原分段。
+        assertEquals(207, AiCatchupManager.resolveEffectiveStart(207, listOf(206)))
+        // 删除边界检查点后还有更早的检查点：从更早分段的下一章补齐。
+        assertEquals(101, AiCatchupManager.resolveEffectiveStart(207, listOf(100)))
+        assertEquals(0, AiCatchupManager.resolveEffectiveStart(0, emptyList()))
+    }
+
+    @Test
     fun formatterUsesDistinctLinesForMetadata() {
         val character = AiMemoryCharacter(
             name = "顾言",

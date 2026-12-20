@@ -1485,6 +1485,7 @@
     <string name="ai_chapter_no_readable">当前页没有可总结的正文，后面也没有找到可用章节。</string>
     <string name="ai_memory_segment_current">当前段：第 %1$d 章至第 %2$d 章</string>
     <string name="ai_memory_segment_current_empty">当前段：从第 %1$d 章开始，尚未整理</string>
+    <string name="ai_memory_segment_broken">当前段：第 %1$d 章至第 %2$d 章（未找到衔接的检查点，记忆可能不完整；点击“重新生成”可从第 %3$d 章补齐）</string>
     <string name="ai_memory_segment_history">历史分段：第 %1$d 章至第 %2$d 章</string>
     <string name="ai_memory_segments_button">分段（%1$d）</string>
     <string name="ai_memory_segments_button_default">分段</string>
@@ -1512,7 +1513,7 @@
     <string name="ai_memory_regenerate_running">AI 追赶正在进行，请先等待完成后再重新生成。</string>
     <string name="ai_memory_delete_checkpoint_button">删除检查点</string>
     <string name="ai_memory_delete_checkpoint_confirm_title">删除检查点</string>
-    <string name="ai_memory_delete_checkpoint_confirm_message">将删除历史分段“第 %1$d 章至第 %2$d 章”的剧情阶段、时间线和线索。当前段不受影响。此操作无法撤销，是否继续？</string>
+    <string name="ai_memory_delete_checkpoint_confirm_message">将删除历史分段“第 %1$d 章至第 %2$d 章”的剧情阶段、时间线和线索。当前段已有内容不会改变；如果它是当前段的起点，删除后需点击“重新生成”补齐前面的记忆。此操作无法撤销，是否继续？</string>
     <string name="ai_memory_delete_checkpoint_confirm">删除</string>
     <string name="ai_memory_delete_checkpoint_done">检查点已删除。</string>
     <string name="ai_memory_delete_checkpoint_failed">删除检查点失败：%1$s</string>

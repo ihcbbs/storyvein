@@ -119,6 +119,11 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         val activeStart = memory?.startChapterIndex ?: 0
         val activeProcessed = memory?.processedChapterIndex ?: -1
         val activeHasProcessed = memory != null && activeProcessed >= activeStart
+        val effectiveStart = if (memory != null) {
+            AiCatchupManager.effectiveSegmentStart(bookUrl, memory)
+        } else {
+            0
+        }
         val activeDocument = AiMemoryCodec.parseDocument(memory?.memoryJson)
         if (selected != null) {
             val document = AiMemoryCodec.parseDocument(selected.memoryJson)
@@ -142,11 +147,20 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
                 if (activeHasProcessed) memory.processedChapterTitle else null
             )
             binding.tvSegmentScope.text = if (activeHasProcessed) {
-                getString(
-                    R.string.ai_memory_segment_current,
-                    activeStart + 1,
-                    activeProcessed + 1
-                )
+                if (effectiveStart != activeStart) {
+                    getString(
+                        R.string.ai_memory_segment_broken,
+                        activeStart + 1,
+                        activeProcessed + 1,
+                        effectiveStart + 1
+                    )
+                } else {
+                    getString(
+                        R.string.ai_memory_segment_current,
+                        activeStart + 1,
+                        activeProcessed + 1
+                    )
+                }
             } else {
                 getString(R.string.ai_memory_segment_current_empty, activeStart + 1)
             }
@@ -540,7 +554,7 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
                     return@launch
                 }
             val chapters = appDb.bookChapterDao.getChapterList(bookUrl)
-            val startIndex = memory.startChapterIndex.coerceAtLeast(0)
+            val startIndex = AiCatchupManager.effectiveSegmentStart(bookUrl, memory)
             val endIndex = memory.processedChapterIndex.coerceAtMost(chapters.lastIndex)
             if (chapters.isEmpty() || endIndex < startIndex) {
                 toastOnUi(R.string.ai_memory_regenerate_empty)
