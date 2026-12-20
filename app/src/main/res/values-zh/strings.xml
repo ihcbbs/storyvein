@@ -1,6 +1,6 @@
 <resources>
     <!--App-->
-    <string name="app_name">Story Continuum</string>
+    <string name="app_name">书脉</string>
     <string name="app_name_a">阅读·A</string>
     <string name="app_name_s">阅读Plus</string>
     <string name="receiving_shared_label">阅读·搜索</string>
