@@ -2,7 +2,7 @@
 
 ## 目标与边界
 
-AI 阅读助手在 `legado-E` 的原生 Android 客户端内实现，不嵌入外部服务。模型请求由手机直接发往用户填写的 OpenAI Chat Completions 兼容接口。
+AI 阅读助手在续卷（Story Continuum）的原生 Android 客户端内实现，不嵌入外部服务。模型请求由手机直接发往用户填写的 OpenAI Chat Completions 兼容接口。
 
 当前版本包含：
 
