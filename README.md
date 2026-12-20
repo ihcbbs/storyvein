@@ -58,7 +58,7 @@ $env:ANDROID_HOME = "C:\path\to\android-sdk"
 .\gradlew.bat :app:assembleDebug
 ```
 
-debug APK 位于 `app/build/outputs/apk/app/debug/`，文件名形如 `legado_app_3.xx.xxxxxxxx.apk`。
+版本号按构建当天日期生成：`versionName` 为 `yyyy.MM.dd`（debug 变体追加 `debug`），`versionCode` 为 `yyyyMMdd`。debug APK 位于 `app/build/outputs/apk/app/debug/`，文件名形如 `legado_app_2026.12.20.apk`。
 
 单元测试：
 

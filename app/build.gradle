@@ -14,13 +14,16 @@ plugins {
 }
 apply from: 'download.gradle'
 
-static def releaseTime() {
-    return new Date().format("yy.MMddHH", TimeZone.getTimeZone("GMT+8"))
+static def buildDateVersion() {
+    return new Date().format("yyyy.MM.dd", TimeZone.getTimeZone("GMT+8"))
+}
+
+static def buildDateVersionCode() {
+    return Integer.parseInt(new Date().format("yyyyMMdd", TimeZone.getTimeZone("GMT+8")))
 }
 
 def name = "legado"
-def version = "3." + releaseTime()
-def gitCommits = Integer.parseInt('git rev-list HEAD --count'.execute().text.trim())
+def version = buildDateVersion()
 
 android {
     compileSdk = compile_sdk_version
@@ -49,7 +52,7 @@ android {
         applicationId "io.legado.ai"
         minSdk 21
         targetSdk 36
-        versionCode 10000 + gitCommits
+        versionCode buildDateVersionCode()
         versionName version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         project.ext.set("archivesBaseName", name + "_" + version)
