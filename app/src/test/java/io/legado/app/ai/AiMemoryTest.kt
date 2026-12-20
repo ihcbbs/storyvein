@@ -117,9 +117,10 @@ class AiMemoryTest {
         assertTrue(prompt.contains("不要为了凑数输出"))
         val integrationPrompt = AiMemoryRepository.SEGMENT_INTEGRATION_SYSTEM_PROMPT
         assertTrue(integrationPrompt.contains("严格只输出一个 JSON 对象"))
-        assertTrue(integrationPrompt.contains("1～4 个剧情阶段"))
-        assertTrue(integrationPrompt.contains("不要逐章"))
+        assertTrue(integrationPrompt.contains("恰好 1 个剧情阶段"))
+        assertTrue(integrationPrompt.contains("完整覆盖本部分"))
         assertTrue(integrationPrompt.contains("startChapter"))
+        assertTrue(integrationPrompt.contains("不要逐章"))
         assertTrue(integrationPrompt.contains("80～220 字"))
     }
 
@@ -278,6 +279,91 @@ class AiMemoryTest {
         )
         assertEquals(synthesis.arcs, merged.arcs)
         assertEquals(synthesis.summary, merged.summary)
+    }
+
+    @Test
+    fun synthesisPartsUse30ChaptersOr100kCharsAndParseWordCounts() {
+        val thirtyChapters = AiMemoryRepository.planNextSynthesisPart(
+            startChapter = 0,
+            processedLimit = 100,
+            chapterChars = (0..100).associateWith { 3_000 }
+        )
+        assertEquals(0, thirtyChapters.startChapter)
+        assertEquals(29, thirtyChapters.endChapter)
+        assertEquals(90_000, thirtyChapters.charCount)
+
+        val next = AiMemoryRepository.planNextSynthesisPart(
+            startChapter = 30,
+            processedLimit = 100,
+            chapterChars = (0..100).associateWith { 3_000 }
+        )
+        assertEquals(30, next.startChapter)
+        assertEquals(59, next.endChapter)
+
+        val byChars = AiMemoryRepository.planNextSynthesisPart(
+            startChapter = 0,
+            processedLimit = 10,
+            chapterChars = mapOf(0 to 40_000, 1 to 30_000, 2 to 30_000, 3 to 10_000)
+        )
+        assertEquals(0, byChars.startChapter)
+        assertEquals(2, byChars.endChapter)
+        assertEquals(100_000, byChars.charCount)
+
+        // 单章超过 10 万字也至少处理这一章。
+        val huge = AiMemoryRepository.planNextSynthesisPart(
+            startChapter = 0,
+            processedLimit = 5,
+            chapterChars = mapOf(0 to 120_000, 1 to 1)
+        )
+        assertEquals(0, huge.endChapter)
+        assertEquals(120_000, huge.charCount)
+
+        assertEquals(123_000, AiMemoryRepository.parseChapterWordCount("12.3万字"))
+        assertEquals(1_234, AiMemoryRepository.parseChapterWordCount("1234字"))
+        assertEquals(1_234, AiMemoryRepository.parseChapterWordCount("1,234字"))
+        assertEquals(0, AiMemoryRepository.parseChapterWordCount(null))
+    }
+
+    @Test
+    fun partArcAlwaysCoversFullPartAndCoverageRoundTripsThroughMerge() {
+        val malformed = listOf(
+            AiMemoryArc(
+                title = "中段标题",
+                startChapter = 10,
+                endChapter = 15,
+                summary = "只覆盖了部分章节的摘要。"
+            ),
+            AiMemoryArc(
+                title = "后段标题",
+                startChapter = 20,
+                endChapter = 25,
+                summary = "另一个不连续范围的摘要。",
+                characters = listOf("林舟")
+            )
+        )
+        val normalized = AiMemoryRepository.normalizePartArc(malformed, 0, 29)!!
+        assertEquals(0, normalized.startChapter)
+        assertEquals(29, normalized.endChapter)
+        assertTrue(normalized.summary.contains("只覆盖了部分章节"))
+        assertTrue(normalized.summary.contains("另一个不连续范围"))
+        assertEquals(listOf("林舟"), normalized.characters)
+
+        val document = AiMemoryDocument(
+            summary = "概述",
+            arcs = listOf(normalized),
+            synthesisCoveredThrough = 29
+        )
+        val roundTrip = AiMemoryCodec.parseDocument(AiMemoryCodec.toJson(document))
+        assertEquals(29, roundTrip.synthesisCoveredThrough)
+        assertEquals(document.arcs, roundTrip.arcs)
+        val merged = AiMemoryMerger.merge(
+            roundTrip,
+            AiMemoryDocument(events = listOf(AiMemoryEvent(chapterIndex = 30))),
+            chapterIndex = 30
+        )
+        assertEquals(29, merged.synthesisCoveredThrough)
+        assertEquals(document.arcs, merged.arcs)
+        assertEquals(-1, AiMemoryCodec.parseDocument("""{"schemaVersion":2,"arcs":[]}""").synthesisCoveredThrough)
     }
 
     @Test

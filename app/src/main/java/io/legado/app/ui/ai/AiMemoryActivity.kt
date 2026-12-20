@@ -127,7 +127,12 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         val activeDocument = AiMemoryCodec.parseDocument(memory?.memoryJson)
         if (selected != null) {
             val document = AiMemoryCodec.parseDocument(selected.memoryJson)
-            renderMemory(document, selected.endChapterIndex, selected.endChapterTitle)
+            renderMemory(
+                document,
+                selected.endChapterIndex,
+                selected.endChapterTitle,
+                includeLegacyArcs = true
+            )
             binding.tvSegmentScope.text = getString(
                 R.string.ai_memory_segment_history,
                 selected.startChapterIndex + 1,
@@ -168,11 +173,10 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
             binding.btnAddCheckpoint.isVisible = true
             binding.btnReturnCurrent.isVisible = false
             binding.btnDeleteCheckpoint.isVisible = false
-            val lastArcEnd = document.arcs.maxOfOrNull { it.endChapter } ?: -1
-            val pendingCount = document.events.count { it.chapterIndex > lastArcEnd }
-            binding.btnSynthesize.isVisible = pendingCount > 0
+            val hasPendingSynthesis = hasPendingSynthesis(document, activeProcessed)
+            binding.btnSynthesize.isVisible = hasPendingSynthesis
             binding.btnSynthesize.isEnabled =
-                pendingCount > 0 &&
+                hasPendingSynthesis &&
                     state?.status != AiCatchupState.RUNNING &&
                     !synthesisRunning
             binding.btnRegenerateMemory.isVisible = activeHasProcessed
@@ -205,10 +209,21 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         }
     }
 
+    /**
+     * 是否还有章节没有完整进入剧情部分。不能用 arcs.max(endChapter) 判断，
+     * 因为模型旧输出可能有章号缺口，最大章号会掩盖中间未覆盖的章节。
+     */
+    private fun hasPendingSynthesis(document: AiMemoryDocument, processedChapterIndex: Int): Boolean {
+        if (document.events.isEmpty()) return false
+        val covered = document.synthesisCoveredThrough
+        return covered < processedChapterIndex || document.events.any { it.chapterIndex > covered }
+    }
+
     private fun renderMemory(
         document: AiMemoryDocument,
         processedChapterIndex: Int,
-        processedChapterTitle: String?
+        processedChapterTitle: String?,
+        includeLegacyArcs: Boolean = false
     ) {
         binding.tvMemoryStatus.text = if (processedChapterIndex >= 0) {
             getString(
@@ -222,8 +237,11 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         binding.tvSummary.text = document.summary.ifBlank {
             getString(R.string.ai_memory_empty_summary)
         }
+        val arcsReady = document.synthesisCoveredThrough >= 0 ||
+            (includeLegacyArcs && document.arcs.isNotEmpty())
         binding.tvTimeline.text = when {
-            document.arcs.isNotEmpty() -> AiMemoryFormatter.formatArcs(document.arcs)
+            arcsReady && document.arcs.isNotEmpty() ->
+                AiMemoryFormatter.formatArcs(document.arcs)
             document.events.isNotEmpty() -> getString(
                 R.string.ai_memory_pending_synthesis,
                 document.events.size
@@ -615,20 +633,13 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
                 return@launch
             }
             val document = AiMemoryCodec.parseDocument(memory.memoryJson)
-            val lastArcEnd = document.arcs.maxOfOrNull { it.endChapter } ?: -1
-            val pendingCount = document.events.count { it.chapterIndex > lastArcEnd }
-            if (pendingCount == 0) {
+            if (!hasPendingSynthesis(document, memory.processedChapterIndex)) {
                 toastOnUi(R.string.ai_memory_synthesize_empty)
                 return@launch
             }
             AlertDialog.Builder(this@AiMemoryActivity)
                 .setTitle(R.string.ai_memory_synthesize_confirm_title)
-                .setMessage(
-                    getString(
-                        R.string.ai_memory_synthesize_confirm_message,
-                        pendingCount
-                    )
-                )
+                .setMessage(R.string.ai_memory_synthesize_confirm_message)
                 .setPositiveButton(R.string.ai_memory_synthesize_confirm) { _, _ ->
                     startSynthesis(book.name, memory)
                 }

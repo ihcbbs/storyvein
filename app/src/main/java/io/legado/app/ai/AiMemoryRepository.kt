@@ -13,6 +13,8 @@ import androidx.room.withTransaction
 object AiMemoryRepository {
 
     private const val MAX_MEMORY_CHAPTER_CHARS = 18_000
+    internal const val MAX_SYNTHESIS_CHAPTERS = 30
+    internal const val MAX_SYNTHESIS_CHARS = 100_000
     private val NON_STORY_TITLES = setOf(
         "cover", "contents", "table of contents", "目录", "封面", "扉页",
         "版权", "版权信息"
@@ -34,16 +36,16 @@ object AiMemoryRepository {
     """.trimIndent()
 
     internal val SEGMENT_INTEGRATION_SYSTEM_PROMPT = """
-        你是中文小说的记忆编辑，负责把按章节采集到的原始事件真正梳理整合成连贯的剧情阶段。只依据提供的旧概述、已有阶段和待梳理事件，不推测未读剧情，不引入外部知识，不把事件改写成原文没有的事实。使用简体中文，严格只输出一个 JSON 对象，不要 Markdown 代码围栏或额外文字。
+        你是中文小说的记忆编辑，负责把按章节采集到的原始事件真正梳理整合成连贯的剧情部分。只依据提供的旧概述、已有部分和待梳理事件，不推测未读剧情，不引入外部知识，不把事件改写成原文没有的事实。使用简体中文，严格只输出一个 JSON 对象，不要 Markdown 代码围栏或额外文字。
 
         梳理要求：
-        1. 不要把同一件事按章节逐条复述，也不要把事件简单拼接。请把目标相同、因果相连、冲突连续、人物关系相关或发生在同一地点的事件合并整理成 1～4 个剧情阶段（arc）。一个阶段可以覆盖多章；只有一章也可以形成一个阶段，但必须提炼主线。
-        2. 每个阶段的 title 用 8～20 个字的主题性标题，不要用“第N章某某”的逐章标题；startChapter 和 endChapter 填写阶段覆盖的章号（与输入事件的“第几章”一致，例如第一章填 1，不要填 0）；summary 用 70～180 字，按“起因或目标、关键行动与冲突、变化或结果”的顺序综合多章事件，写成一两句连贯叙述，不要逐章以“第N章”开头罗列；keyTurn 只写这个阶段最关键的一次转折，没有可留空；characters 写本阶段主线直接涉及的人物，使用输入中的规范姓名。
+        1. 每次只梳理一个连续部分，用户消息会给出本部分的起止章号和章节字数。请把目标相同、因果相连、冲突连续、人物关系相关或发生在同一地点的事件合并整理成恰好 1 个剧情阶段（arc）。这个 arc 必须完整覆盖本部分，startChapter 和 endChapter 必须与用户给出的部分范围完全一致，不能缩窄、跳章，也不能拆成多个 arc。不要把同一件事按章节逐条复述，也不要把事件简单拼接。
+        2. arc 的 title 用 8～20 个字的主题性标题，不要用“第N章某某”的逐章标题；summary 用 90～240 字，按“起因或目标、关键行动与冲突、变化或结果”的顺序综合本部分事件，写成连贯叙述，不要逐章以“第N章”开头罗列；keyTurn 只写本部分最关键的一次转折，没有可留空；characters 写本部分主线直接涉及的人物，使用输入中的规范姓名。
         3. 待梳理事件按章号与发生顺序给出，可能带有【关键】标记。请优先保留真正推进主线的因果链，弱化重复的日常推进；不要编造事件之间的关系，只在文本明确支持时概括因果。
-        4. 已有剧情阶段只用于保持上下文和避免重复，不要改写或重新输出它们；本次只输出尚未覆盖的新阶段，阶段之间按时间顺序排列，章号范围尽量连续覆盖本次事件。
-        5. summary 字段写更新后的整段剧情概述，80～220 字、最多 4 句。它应综合旧概述和本次新梳理的剧情阶段，用主线发展的语言概括，不要按章罗列，不出现“本章”“这一章”等元话语，不评价文笔。
+        4. 已有剧情部分只用于保持上下文和避免重复，不要改写或重新输出它们；本次只输出尚未覆盖的新部分，时间顺序必须接在已有部分之后。
+        5. summary 字段写更新后的整段剧情概述，80～220 字、最多 4 句。它应综合旧概述和本次新梳理的剧情部分，用主线发展的语言概括，不要按章罗列，不出现“本章”“这一章”等元话语，不评价文笔。
 
-        JSON 结构：{"summary":"更新后的本段剧情概述（80～220字，最多4句）","arcs":[{"title":"阶段主题标题","startChapter":1,"endChapter":4,"summary":"综合多章事件的阶段梳理（70～180字）","keyTurn":"最关键转折或空字符串","characters":["规范人物名"]}]}
+        JSON 结构：{"summary":"更新后的本段剧情概述（80～220字，最多4句）","arcs":[{"title":"部分主题标题","startChapter":1,"endChapter":30,"summary":"综合本部分事件的梳理（90～240字）","keyTurn":"最关键转折或空字符串","characters":["规范人物名"]}]}
     """.trimIndent()
 
     private val client = AiClient()
@@ -132,8 +134,10 @@ object AiMemoryRepository {
     }
 
     /**
-     * 把尚未形成阶段的事件交给模型梳理整合为 arcs，并同步生成综合概述。
-     * 每 60 条事件为一块（不跨章切断），循环直到所有事件都有阶段覆盖。
+     * 把尚未形成剧情的章节按连续部分交给模型梳理，并同步生成综合概述。
+     * 每部分最多 30 章或约 10 万字（以章节记录的字数计算，先到者截断）。
+     * 一次模型调用只产出一个覆盖整个部分的 arc；覆盖进度单独记在
+     * synthesisCoveredThrough，只有该部分成功写入后才推进，因此中断后不会跳过缺口。
      */
     suspend fun synthesizeMemory(
         config: AiConfig,
@@ -143,93 +147,110 @@ object AiMemoryRepository {
         val normalized = requireConfigured(config)
         var current = memory
         var document = AiMemoryCodec.parseDocument(current.memoryJson)
+        if (document.events.isEmpty()) return current
+        val chapters = appDb.bookChapterDao.getChapterList(current.bookUrl)
+        if (chapters.isEmpty()) return current
+        val processedLimit = current.processedChapterIndex.coerceAtMost(chapters.lastIndex)
+        val segmentStart = current.startChapterIndex.coerceAtLeast(0)
+        if (processedLimit < segmentStart) return current
+        val firstEventChapter = document.events.minOfOrNull { it.chapterIndex } ?: segmentStart
+
+        var coveredThrough = document.synthesisCoveredThrough
+        if (coveredThrough < 0 || coveredThrough > processedLimit) {
+            // 旧版只有 arcs，没有连续覆盖标记。模型返回的 max(endChapter) 可能掩盖缺口，
+            // 所以不能沿用旧 arcs；从当前段有事件的最早章节开始重新分部分梳理。
+            document = document.copy(arcs = emptyList())
+            coveredThrough = maxOf(segmentStart, firstEventChapter) - 1
+        }
+        val chapterChars = chapters.associate { it.index to parseChapterWordCount(it.wordCount) }
         var loops = 0
-        while (true) {
-            val coveredThrough = document.arcs
-                .filter { it.endChapter >= 0 }
-                .maxOfOrNull { it.endChapter } ?: -1
-            val pending = document.events
-                .filter { it.chapterIndex > coveredThrough && it.chapterIndex >= 0 }
+        while (coveredThrough < processedLimit) {
+            if (++loops > 100) {
+                throw AiRequestException("剧情梳理没有推进到已处理章节，请稍后重试。")
+            }
+            val part = planNextSynthesisPart(
+                startChapter = maxOf(segmentStart, coveredThrough + 1),
+                processedLimit = processedLimit,
+                chapterChars = chapterChars
+            )
+            val events = document.events
+                .filter { it.chapterIndex in part.startChapter..part.endChapter && it.chapterIndex >= 0 }
                 .sortedWith(compareBy({ it.chapterIndex }, { it.order }))
-            if (pending.isEmpty()) return current
-            if (++loops > 20) {
-                throw AiRequestException("剧情阶段梳理未覆盖剩余事件，请稍后重新梳理。")
-            }
-            val chunk = nextSynthesisChunk(pending)
-            val minChapter = chunk.first().chapterIndex
-            val maxChapter = chunk.last().chapterIndex
-            val previousCovered = coveredThrough
-            val eventText = chunk.joinToString("\n") { event ->
-                buildString {
-                    append("第 ").append(event.chapterIndex + 1).append(" 章｜")
-                    if (event.importance >= 3) append("【关键】")
-                    if (event.title.isNotBlank()) append(event.title).append("：")
-                    append(event.description)
-                    if (event.cause.isNotBlank()) append("；起因：").append(event.cause)
-                    if (event.result.isNotBlank()) append("；结果：").append(event.result)
-                    if (event.characters.isNotEmpty()) {
-                        append("；涉及人物：").append(event.characters.take(6).joinToString("、"))
-                    }
-                    if (event.location.isNotBlank()) append("；地点：").append(event.location)
-                }
-            }
-            val previousArcs = document.arcs.sortedBy { it.startChapter }.takeLast(3)
-                .joinToString("\n") { arc ->
-                    "第 ${arc.startChapter + 1}–${arc.endChapter + 1} 章｜${arc.title}：${arc.summary}"
-                }.ifBlank { "暂无" }
-            val userMessage = buildString {
-                append("书名：").append(bookName).append('\n')
-                append("旧的本段概述：").append(document.summary.ifBlank { "暂无" }).append('\n')
-                append("\n最近的已有剧情阶段（只作上下文，不要重复输出）：\n")
-                    .append(previousArcs).append('\n')
-                append("\n本次梳理范围：第 ").append(minChapter + 1).append(" 章至第 ")
-                    .append(maxChapter + 1).append(" 章（共 ").append(chunk.size)
-                    .append(" 条事件）。\n")
-                append("待梳理事件（已按发生顺序给出）：\n").append(eventText)
-                append("\n\n请把上面的章节事件梳理整合为剧情阶段，并同步更新整段概述。")
-            }
-            val raw = client.chat(
-                normalized,
-                listOf(
-                    AiChatMessage("system", SEGMENT_INTEGRATION_SYSTEM_PROMPT),
-                    AiChatMessage("user", userMessage)
-                ),
-                reasoningEffort = AiReasoningEffort.LOW
-            )
-            val synthesized = AiMemoryCodec.parseArcSynthesis(raw)
-            val validArcs = synthesized.arcs.mapNotNull { arc ->
-                if (arc.title.isBlank() || arc.summary.isBlank()) return@mapNotNull null
-                val start = arc.startChapter.coerceIn(minChapter, maxChapter)
-                val end = arc.endChapter.coerceIn(start, maxChapter)
-                if (end < start) return@mapNotNull null
-                arc.copy(
-                    title = arc.title.take(80),
-                    startChapter = start,
-                    endChapter = end,
-                    summary = arc.summary.take(1000),
-                    keyTurn = arc.keyTurn.take(200),
-                    characters = arc.characters.map { it.take(80) }.filter { it.isNotBlank() }
-                        .distinct()
+            val partCoveredThrough = part.endChapter
+            if (events.isEmpty()) {
+                // 即使模型在这一部分没有提取事件，也不能把章节视为未覆盖。
+                val placeholder = AiMemoryArc(
+                    title = "本部分无新增事件",
+                    startChapter = part.startChapter,
+                    endChapter = part.endChapter,
+                    summary = "本部分没有记录到需要整理的新增事件。"
                 )
-            }.sortedBy { it.startChapter }
-            if (validArcs.isEmpty()) {
-                throw AiRequestException("模型没有返回可用的剧情阶段，请稍后重新梳理。")
+                document = document.copy(
+                    arcs = (document.arcs + placeholder).sortedBy { it.startChapter },
+                    synthesisCoveredThrough = partCoveredThrough
+                )
+            } else {
+                val previousParts = document.arcs.sortedBy { it.startChapter }.takeLast(3)
+                    .joinToString("\n") { arc ->
+                        "第 ${arc.startChapter + 1}–${arc.endChapter + 1} 章｜${arc.title}：${arc.summary}"
+                    }.ifBlank { "暂无" }
+                val eventText = events.joinToString("\n") { event ->
+                    buildString {
+                        append("第 ").append(event.chapterIndex + 1).append(" 章｜")
+                        if (event.importance >= 3) append("【关键】")
+                        if (event.title.isNotBlank()) append(event.title).append("：")
+                        append(event.description)
+                        if (event.cause.isNotBlank()) append("；起因：").append(event.cause)
+                        if (event.result.isNotBlank()) append("；结果：").append(event.result)
+                        if (event.characters.isNotEmpty()) {
+                            append("；涉及人物：").append(event.characters.take(6).joinToString("、"))
+                        }
+                        if (event.location.isNotBlank()) append("；地点：").append(event.location)
+                    }
+                }
+                val userMessage = buildString {
+                    append("书名：").append(bookName).append('\n')
+                    append("旧的本段概述：").append(document.summary.ifBlank { "暂无" }).append('\n')
+                    append("\n最近已完成的剧情部分（只作上下文，不要重复输出）：\n")
+                        .append(previousParts).append('\n')
+                    append("\n本次部分范围：第 ").append(part.startChapter + 1).append(" 章至第 ")
+                        .append(part.endChapter + 1).append(" 章（共 ")
+                        .append(part.endChapter - part.startChapter + 1)
+                        .append(" 章，约 ").append(part.charCount).append(" 字，")
+                        .append(events.size).append(" 条事件）。\n")
+                    append("必须恰好输出 1 个 arc，startChapter = ")
+                        .append(part.startChapter + 1).append("，endChapter = ")
+                        .append(part.endChapter + 1)
+                        .append("，不能缩窄范围或跳过章节。\n")
+                    append("待梳理事件（已按发生顺序给出）：\n").append(eventText)
+                    append("\n\n请把上面的章节事件整合为一个覆盖整个部分的剧情阶段，并同步更新整段概述。")
+                }
+                val raw = client.chat(
+                    normalized,
+                    listOf(
+                        AiChatMessage("system", SEGMENT_INTEGRATION_SYSTEM_PROMPT),
+                        AiChatMessage("user", userMessage)
+                    ),
+                    reasoningEffort = AiReasoningEffort.LOW
+                )
+                val synthesized = AiMemoryCodec.parseArcSynthesis(raw)
+                val partArc = normalizePartArc(synthesized.arcs, part.startChapter, part.endChapter)
+                    ?: throw AiRequestException("模型没有返回可用的剧情阶段，请稍后重新梳理。")
+                document = document.copy(
+                    summary = synthesized.summary.ifBlank { document.summary }.take(1200),
+                    arcs = (document.arcs + partArc).sortedBy { it.startChapter },
+                    synthesisCoveredThrough = partCoveredThrough
+                )
             }
-            val newCoveredThrough = validArcs.maxOf { it.endChapter }
-            if (newCoveredThrough <= previousCovered) {
-                throw AiRequestException("模型返回的阶段章号没有推进，请稍后重新梳理。")
-            }
-            document = document.copy(
-                summary = synthesized.summary.ifBlank { document.summary }.take(1200),
-                arcs = (document.arcs + validArcs).sortedBy { it.startChapter }
-            )
             current = current.copy(
                 memoryJson = AiMemoryCodec.toJson(document),
                 updatedAt = System.currentTimeMillis(),
                 model = normalized.model
             )
             appDb.aiBookMemoryDao.upsert(current)
+            coveredThrough = partCoveredThrough
         }
+        return current
     }
 
     private fun compactForPrompt(document: AiMemoryDocument): AiMemoryDocument =
@@ -243,21 +264,87 @@ object AiMemoryRepository {
             keyFacts = document.keyFacts.take(20)
         )
 
-    private fun nextSynthesisChunk(events: List<AiMemoryEvent>): List<AiMemoryEvent> {
-        val chunk = ArrayList<AiMemoryEvent>()
-        var firstChapter = -1
-        for (chapterEvents in events.groupBy { it.chapterIndex }.toSortedMap().values) {
-            val chapterIndex = chapterEvents.first().chapterIndex
-            val wouldExceedEvents = chunk.isNotEmpty() && chunk.size + chapterEvents.size > 60
-            val wouldExceedChapters = firstChapter >= 0 && chapterIndex - firstChapter >= 30
-            if (wouldExceedEvents || wouldExceedChapters) break
-            if (firstChapter < 0) firstChapter = chapterIndex
-            chunk.addAll(chapterEvents.sortedBy { it.order })
+    internal data class SynthesisPart(
+        val startChapter: Int,
+        val endChapter: Int,
+        val charCount: Int
+    )
+
+    /**
+     * 从 startChapter 开始规划下一个连续部分。最多 30 章；若章节记录的字数累加会超过
+     * 100000 字则提前结束。每部分至少包含一章。
+     */
+    internal fun planNextSynthesisPart(
+        startChapter: Int,
+        processedLimit: Int,
+        chapterChars: Map<Int, Int>
+    ): SynthesisPart {
+        var endChapter = startChapter - 1
+        var charCount = 0
+        for (index in startChapter..processedLimit) {
+            if (endChapter - startChapter + 1 >= MAX_SYNTHESIS_CHAPTERS) break
+            val chars = chapterChars[index] ?: 0
+            if (endChapter >= startChapter && charCount + chars > MAX_SYNTHESIS_CHARS) break
+            endChapter = index
+            charCount += chars
         }
-        if (chunk.isEmpty()) {
-            return events.take(60)
+        if (endChapter < startChapter) {
+            endChapter = startChapter.coerceAtMost(processedLimit)
+            charCount = chapterChars[endChapter] ?: 0
         }
-        return chunk
+        return SynthesisPart(startChapter, endChapter, charCount)
+    }
+
+    internal fun parseChapterWordCount(wordCount: String?): Int {
+        val raw = wordCount?.trim().orEmpty().replace(",", "").replace("，", "")
+        if (raw.isEmpty()) return 0
+        return when {
+            raw.endsWith("万字") -> {
+                val number = raw.removeSuffix("万字").toDoubleOrNull() ?: return 0
+                (number * 10_000).toInt().coerceAtLeast(0)
+            }
+            raw.endsWith("字") -> raw.removeSuffix("字").toIntOrNull()?.coerceAtLeast(0) ?: 0
+            else -> raw.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        }
+    }
+
+    /**
+     * 忽略模型自己填写的边界，把它返回的内容整理成覆盖整个部分的唯一 arc。
+     * 正常情况下模型只返回一个 arc；若返回多个，则综合其摘要、关键转折和人物，范围仍由应用固定。
+     */
+    internal fun normalizePartArc(
+        arcs: List<AiMemoryArc>,
+        startChapter: Int,
+        endChapter: Int
+    ): AiMemoryArc? {
+        val valid = arcs.filter { it.title.isNotBlank() || it.summary.isNotBlank() }
+        if (valid.isEmpty()) return null
+        val sorted = valid.sortedBy { it.startChapter }
+        val primary = sorted.maxByOrNull { it.summary.length } ?: return null
+        val summary = if (sorted.size == 1) {
+            primary.summary
+        } else {
+            sorted.joinToString("") { it.summary.trim() }
+        }
+        val title = primary.title.trim().take(80).ifBlank {
+            "第 ${startChapter + 1}–${endChapter + 1} 章"
+        }
+        val keyTurn = primary.keyTurn.trim().ifBlank {
+            sorted.firstNotNullOfOrNull { it.keyTurn.trim().takeIf(String::isNotBlank) }.orEmpty()
+        }
+        val characters = sorted.flatMap { it.characters }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(20)
+        return AiMemoryArc(
+            title = title,
+            startChapter = startChapter,
+            endChapter = endChapter,
+            summary = summary.take(1000),
+            keyTurn = keyTurn.take(200),
+            characters = characters
+        )
     }
 
     suspend fun markChapterProcessed(book: Book, chapter: BookChapter): AiBookMemory {

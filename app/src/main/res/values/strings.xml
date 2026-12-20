@@ -1432,12 +1432,12 @@
     <string name="ai_memory_catchup_start_failed">无法开始追赶：%1$s</string>
     <string name="ai_memory_catchup_paused_toast">AI 追赶已暂停。</string>
     <string name="ai_memory_summary_heading">本段概述</string>
-    <string name="ai_memory_timeline_heading">剧情梳理（跨章节整合）</string>
+    <string name="ai_memory_timeline_heading">剧情梳理（每部分最多 30 章或约 10 万字）</string>
     <string name="ai_memory_empty_timeline">尚未完成跨章节梳理。继续追赶或点击“梳理已有事件”后，会把章节事件整合为有序剧情。</string>
-    <string name="ai_memory_pending_synthesis">已收集 %1$d 条章节事件，等待跨章节梳理。</string>
+    <string name="ai_memory_pending_synthesis">已收集 %1$d 条章节事件，等待按连续部分梳理。</string>
     <string name="ai_memory_synthesize_button">梳理已有事件</string>
     <string name="ai_memory_synthesize_confirm_title">梳理剧情记忆</string>
-    <string name="ai_memory_synthesize_confirm_message">将调用模型把尚未整合的 %1$d 条章节事件合并为剧情阶段，并刷新本段概述。是否继续？</string>
+    <string name="ai_memory_synthesize_confirm_message">将调用模型把尚未整合的章节按连续部分梳理为剧情阶段（每部分最多 30 章或约 10 万字），并刷新本段概述。是否继续？</string>
     <string name="ai_memory_synthesize_running">AI 追赶正在进行，请先等待完成后再梳理剧情。</string>
     <string name="ai_memory_synthesize_confirm">开始梳理</string>
     <string name="ai_memory_synthesize_done">剧情记忆已梳理整合。</string>

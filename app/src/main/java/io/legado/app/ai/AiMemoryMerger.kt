@@ -2,7 +2,8 @@ package io.legado.app.ai
 
 object AiMemoryMerger {
 
-    private const val MAX_EVENTS = 240
+    // 长书（例如 214 章、每章最多 4 条事件）也要保留完整事件证据，避免旧章节在整理前被裁掉。
+    private const val MAX_EVENTS = 2000
     private const val MAX_OPEN_QUESTIONS = 40
     private const val MAX_RESOLVED_QUESTIONS = 20
 
@@ -405,9 +406,10 @@ object AiMemoryMerger {
             schemaVersion = maxOf(current.schemaVersion, patch.schemaVersion),
             summary = patch.summary.clean(2000).ifBlank { current.summary.clean(2000) },
             events = limitedEvents,
-            questions = normalizedQuestions,
-            arcs = current.arcs,
-            characters = characters,
+              questions = normalizedQuestions,
+              arcs = current.arcs,
+              synthesisCoveredThrough = current.synthesisCoveredThrough,
+              characters = characters,
             relationships = relationships,
             locations = locations,
             keyFacts = facts.values.take(80).toList()

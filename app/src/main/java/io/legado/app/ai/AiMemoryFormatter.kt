@@ -131,9 +131,9 @@ object AiMemoryFormatter {
     fun formatArcs(arcs: List<AiMemoryArc>): String =
         arcs.filter { it.title.isNotBlank() || it.summary.isNotBlank() }
             .sortedWith(compareBy({ it.startChapter }, { it.endChapter }, { it.title }))
-            .joinToString("\n\n") { arc ->
+            .mapIndexed { index, arc ->
                 buildString {
-                    append("■ ")
+                    append("■ 第 ").append(index + 1).append(" 部分｜")
                     if (arc.title.isNotBlank()) {
                         append(arc.title)
                     } else {
@@ -157,7 +157,7 @@ object AiMemoryFormatter {
                             .append(arc.characters.take(8).joinToString("、"))
                     }
                 }
-            }
+            }.joinToString("\n\n")
 
     fun formatQuestions(items: List<AiMemoryQuestion>): String =
         items.filter { it.question.isNotBlank() }

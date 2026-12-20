@@ -92,6 +92,7 @@ object AiMemoryCodec {
         val root = JsonObject()
         root.addProperty("schemaVersion", document.schemaVersion)
         root.addProperty("summary", document.summary)
+        root.addProperty("synthesisCoveredThrough", document.synthesisCoveredThrough)
         root.add(
             "events",
             JsonArray().apply {
@@ -340,6 +341,7 @@ object AiMemoryCodec {
             events = events,
             questions = questions,
             arcs = arcs,
+            synthesisCoveredThrough = obj.intValue("synthesisCoveredThrough", -1),
             characters = characters,
             relationships = relationships,
             locations = locations,

@@ -6,6 +6,11 @@ data class AiMemoryDocument(
     val events: List<AiMemoryEvent> = emptyList(),
     val questions: List<AiMemoryQuestion> = emptyList(),
     val arcs: List<AiMemoryArc> = emptyList(),
+    /**
+     * 已经完整梳理成剧情部分的最高章号（0 基）。
+     * -1 表示还没有可用的连续覆盖；旧版只有 arcs、没有该字段的文档也按 -1 处理并重建。
+     */
+    val synthesisCoveredThrough: Int = -1,
     val characters: List<AiMemoryCharacter> = emptyList(),
     val relationships: List<AiMemoryRelationship> = emptyList(),
     val locations: List<AiMemoryLocation> = emptyList(),
