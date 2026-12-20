@@ -24,6 +24,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+interface AiChapterNavigationHost {
+    fun onAiSummaryChapterChanged(chapterIndex: Int)
+}
+
 class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
 
     private val binding by viewBinding(DialogAiResultBinding::bind)
@@ -188,8 +192,14 @@ class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
             arguments?.putString(ARG_CHAPTER_TITLE, target.title)
             updateChapterHeading()
             resolvingChapter = false
+            syncReadingChapter(target.index)
             load(force = false)
         }
+    }
+
+    private fun syncReadingChapter(chapterIndex: Int) {
+        if (ReadBook.book?.bookUrl != arguments?.getString(ARG_BOOK_URL)) return
+        (activity as? AiChapterNavigationHost)?.onAiSummaryChapterChanged(chapterIndex)
     }
 
     private fun updateChapterHeading() {

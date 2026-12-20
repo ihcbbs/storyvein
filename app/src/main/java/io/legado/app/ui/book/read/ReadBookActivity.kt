@@ -74,6 +74,7 @@ import io.legado.app.receiver.TimeBatteryReceiver
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.ai.AiResultDialog
+import io.legado.app.ui.ai.AiChapterNavigationHost
 import io.legado.app.ui.ai.AiSettingsActivity
 import io.legado.app.ui.ai.AiChatActivity
 import io.legado.app.ui.ai.AiMemoryActivity
@@ -170,7 +171,8 @@ class ReadBookActivity : BaseReadBookActivity(),
     AutoReadDialog.CallBack,
     TxtTocRuleDialog.CallBack,
     ColorPickerDialogListener,
-    LayoutProgressListener {
+    LayoutProgressListener,
+    AiChapterNavigationHost {
 
     private val tocActivity =
         registerForActivityResult(TocActivityResult()) {
@@ -985,6 +987,12 @@ class ReadBookActivity : BaseReadBookActivity(),
                     chapterTitle = target.title
                 ).show(supportFragmentManager, "AiResultDialog")
             }
+        }
+    }
+
+    override fun onAiSummaryChapterChanged(chapterIndex: Int) {
+        if (ReadBook.durChapterIndex != chapterIndex) {
+            viewModel.openChapter(chapterIndex)
         }
     }
 
