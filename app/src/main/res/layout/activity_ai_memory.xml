@@ -103,6 +103,14 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tv_segment_scope"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/primaryText"
+                android:textSize="14sp" />
+
+            <TextView
                 android:id="@+id/tv_memory_status"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -170,6 +178,40 @@
                     android:textColor="@color/secondaryText"
                     android:textSize="12sp" />
             </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_segments"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/ai_memory_segments_button_default"
+                    android:textColor="@color/primaryText" />
+
+                <Button
+                    android:id="@+id/btn_add_checkpoint"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/ai_memory_add_checkpoint"
+                    android:textColor="@color/primaryText" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btn_return_current"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ai_memory_return_current"
+                android:textColor="@color/primaryText"
+                android:visibility="gone" />
 
             <Button
                 android:id="@+id/btn_chat"

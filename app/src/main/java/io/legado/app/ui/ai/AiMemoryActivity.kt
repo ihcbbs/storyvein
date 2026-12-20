@@ -11,6 +11,7 @@ import io.legado.app.ai.AiCatchupManager
 import io.legado.app.ai.AiMemoryCodec
 import io.legado.app.ai.AiMemoryDocument
 import io.legado.app.ai.AiMemoryFormatter
+import io.legado.app.ai.AiMemoryRepository
 import io.legado.app.base.BaseActivity
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.AiCatchupState
@@ -31,6 +32,7 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
     private var bookName: String = ""
     private var pollJob: Job? = null
     private var lastSignature: Int? = null
+    private var selectedCheckpointId: Long? = null
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         bookUrl = intent.getStringExtra(EXTRA_BOOK_URL).orEmpty()
@@ -44,7 +46,20 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         binding.btnPause.setOnClickListener { pauseCatchup() }
         binding.btnChat.setOnClickListener { openChat() }
         binding.btnReset.setOnClickListener { confirmReset() }
-        binding.navProgress.setOnClickListener { scrollToAnchor(binding.llCatchupCard) }
+        binding.btnSegments.setOnClickListener { showSegmentChooser() }
+        binding.btnAddCheckpoint.setOnClickListener { onAddCheckpointClicked() }
+        binding.btnReturnCurrent.setOnClickListener {
+            selectedCheckpointId = null
+            lastSignature = null
+            lifecycleScope.launch { refreshUi() }
+        }
+        binding.navProgress.setOnClickListener {
+            if (selectedCheckpointId == null) {
+                scrollToAnchor(binding.llCatchupCard)
+            } else {
+                binding.scrollMemory.smoothScrollTo(0, 0)
+            }
+        }
         binding.navSummary.setOnClickListener { scrollToAnchor(binding.tvSummaryHeading) }
         binding.navFacts.setOnClickListener { scrollToAnchor(binding.tvFactsHeading) }
         binding.navCharacters.setOnClickListener { scrollToAnchor(binding.tvCharactersHeading) }
@@ -71,11 +86,21 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
     private suspend fun refreshUi() {
         val book = appDb.bookDao.getBook(bookUrl)
         val memory = appDb.aiBookMemoryDao.get(bookUrl)
+        val checkpoints = appDb.aiMemoryCheckpointDao.getByBook(bookUrl)
+        if (selectedCheckpointId != null &&
+            checkpoints.none { it.id == selectedCheckpointId }
+        ) {
+            selectedCheckpointId = null
+        }
+        val selected = checkpoints.firstOrNull { it.id == selectedCheckpointId }
         val state = appDb.aiCatchupStateDao.get(bookUrl)
         val signature = listOf(
             book?.durChapterIndex,
             memory?.updatedAt,
             memory?.memoryJson?.hashCode(),
+            memory?.startChapterIndex,
+            checkpoints,
+            selectedCheckpointId,
             state
         ).hashCode()
         if (signature == lastSignature) return
@@ -83,16 +108,56 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
 
         bookName = book?.name ?: bookName
         binding.tvMemoryBook.text = getString(R.string.ai_memory_book, bookName)
-        val document = AiMemoryCodec.parseDocument(memory?.memoryJson)
-        renderMemory(document, memory?.processedChapterIndex ?: -1, memory?.processedChapterTitle)
-        renderCatchup(book?.durChapterIndex ?: -1, memory?.processedChapterIndex ?: -1, state)
+        val activeStart = memory?.startChapterIndex ?: 0
+        val activeProcessed = memory?.processedChapterIndex ?: -1
+        val activeHasProcessed = memory != null && activeProcessed >= activeStart
+        if (selected != null) {
+            val document = AiMemoryCodec.parseDocument(selected.memoryJson)
+            renderMemory(document, selected.endChapterIndex, selected.endChapterTitle)
+            binding.tvSegmentScope.text = getString(
+                R.string.ai_memory_segment_history,
+                selected.startChapterIndex + 1,
+                selected.endChapterIndex + 1
+            )
+            binding.llCatchupCard.isVisible = false
+            binding.btnAddCheckpoint.isVisible = false
+            binding.btnReturnCurrent.isVisible = true
+        } else {
+            val document = AiMemoryCodec.parseDocument(memory?.memoryJson)
+            renderMemory(
+                document,
+                if (activeHasProcessed) activeProcessed else -1,
+                if (activeHasProcessed) memory.processedChapterTitle else null
+            )
+            binding.tvSegmentScope.text = if (activeHasProcessed) {
+                getString(
+                    R.string.ai_memory_segment_current,
+                    activeStart + 1,
+                    activeProcessed + 1
+                )
+            } else {
+                getString(R.string.ai_memory_segment_current_empty, activeStart + 1)
+            }
+            binding.llCatchupCard.isVisible = true
+            binding.btnAddCheckpoint.isVisible = true
+            binding.btnReturnCurrent.isVisible = false
+            renderCatchup(book?.durChapterIndex ?: -1, activeProcessed, state)
+        }
+        binding.btnSegments.text = getString(
+            R.string.ai_memory_segments_button,
+            checkpoints.size + 1
+        )
         if (book == null) {
             binding.tvCatchupDetail.setText(R.string.ai_memory_book_missing)
             binding.btnCatchup.isEnabled = false
             binding.btnPause.isEnabled = false
             binding.btnChat.isEnabled = false
+            binding.btnSegments.isEnabled = false
+            binding.btnAddCheckpoint.isEnabled = false
         } else {
             binding.btnChat.isEnabled = true
+            binding.btnSegments.isEnabled = true
+            binding.btnAddCheckpoint.isEnabled = true
         }
     }
 
@@ -222,6 +287,141 @@ class AiMemoryActivity : BaseActivity<ActivityAiMemoryBinding>() {
         binding.scrollMemory.post {
             val offset = (target.top - 8.dpToPx()).coerceAtLeast(0)
             binding.scrollMemory.smoothScrollTo(0, offset)
+        }
+    }
+
+    private fun showSegmentChooser() {
+        lifecycleScope.launch {
+            val memory = appDb.aiBookMemoryDao.get(bookUrl)
+            val checkpoints = appDb.aiMemoryCheckpointDao.getByBook(bookUrl)
+            val activeStart = memory?.startChapterIndex ?: 0
+            val labels = ArrayList<String>()
+            val ids = ArrayList<Long?>()
+            labels.add(getString(R.string.ai_memory_segment_current_choice, activeStart + 1))
+            ids.add(null)
+            checkpoints.forEach { checkpoint ->
+                labels.add(
+                    getString(
+                        R.string.ai_memory_segment_history_choice,
+                        checkpoint.startChapterIndex + 1,
+                        checkpoint.endChapterIndex + 1
+                    )
+                )
+                ids.add(checkpoint.id)
+            }
+            val checked = ids.indexOf(selectedCheckpointId).coerceAtLeast(0)
+            AlertDialog.Builder(this@AiMemoryActivity)
+                .setTitle(R.string.ai_memory_segments_title)
+                .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+                    selectedCheckpointId = ids[which]
+                    lastSignature = null
+                    dialog.dismiss()
+                    lifecycleScope.launch { refreshUi() }
+                }
+                .setNegativeButton(R.string.ai_cancel, null)
+                .show()
+        }
+    }
+
+    private fun onAddCheckpointClicked() {
+        lifecycleScope.launch {
+            val book = appDb.bookDao.getBook(bookUrl)
+            if (book == null) {
+                toastOnUi(R.string.ai_memory_book_missing)
+                return@launch
+            }
+            val memory = appDb.aiBookMemoryDao.get(bookUrl)
+            val state = appDb.aiCatchupStateDao.get(bookUrl)
+            if (state?.status == AiCatchupState.RUNNING) {
+                toastOnUi(R.string.ai_memory_checkpoint_running)
+                return@launch
+            }
+            val currentChapter = book.durChapterIndex
+            val processed = memory?.processedChapterIndex ?: -1
+            if (memory == null || processed < currentChapter) {
+                AlertDialog.Builder(this@AiMemoryActivity)
+                    .setTitle(R.string.ai_memory_checkpoint_confirm_title)
+                    .setMessage(
+                        getString(
+                            R.string.ai_memory_checkpoint_need_catchup,
+                            currentChapter + 1
+                        )
+                    )
+                    .setPositiveButton(R.string.ai_memory_checkpoint_go) { _, _ ->
+                        onCatchupClicked()
+                    }
+                    .setNegativeButton(R.string.ai_cancel, null)
+                    .show()
+                return@launch
+            }
+            if (processed < memory.startChapterIndex) {
+                toastOnUi(R.string.ai_memory_checkpoint_empty_segment)
+                return@launch
+            }
+            if (processed > currentChapter) {
+                AlertDialog.Builder(this@AiMemoryActivity)
+                    .setTitle(R.string.ai_memory_checkpoint_confirm_title)
+                    .setMessage(R.string.ai_memory_checkpoint_behind)
+                    .setPositiveButton(R.string.confirm, null)
+                    .show()
+                return@launch
+            }
+            AlertDialog.Builder(this@AiMemoryActivity)
+                .setTitle(R.string.ai_memory_checkpoint_confirm_title)
+                .setMessage(
+                    getString(
+                        R.string.ai_memory_checkpoint_confirm_message,
+                        currentChapter + 1,
+                        memory.startChapterIndex + 1,
+                        currentChapter + 2
+                    )
+                )
+                .setPositiveButton(R.string.ai_memory_checkpoint_confirm) { _, _ ->
+                    createCheckpoint()
+                }
+                .setNegativeButton(R.string.ai_cancel, null)
+                .show()
+        }
+    }
+
+    private fun createCheckpoint() {
+        lifecycleScope.launch {
+            val book = appDb.bookDao.getBook(bookUrl)
+            if (book == null) {
+                toastOnUi(R.string.ai_memory_book_missing)
+                return@launch
+            }
+            val memory = appDb.aiBookMemoryDao.get(bookUrl)
+            if (memory == null) {
+                toastOnUi(R.string.ai_memory_checkpoint_empty_segment)
+                return@launch
+            }
+            val chapter = appDb.bookChapterDao.getChapter(bookUrl, book.durChapterIndex)
+            if (chapter == null) {
+                toastOnUi(R.string.ai_chapter_unavailable)
+                return@launch
+            }
+            try {
+                val checkpoint = AiMemoryRepository.createCheckpoint(book, memory, chapter)
+                selectedCheckpointId = null
+                toastOnUi(
+                    getString(
+                        R.string.ai_memory_checkpoint_added,
+                        checkpoint.endChapterIndex + 2
+                    )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toastOnUi(
+                    getString(
+                        R.string.ai_memory_checkpoint_failed,
+                        e.message ?: getString(R.string.ai_generic_failed)
+                    )
+                )
+            }
+            lastSignature = null
+            refreshUi()
         }
     }
 

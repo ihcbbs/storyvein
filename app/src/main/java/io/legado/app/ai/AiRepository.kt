@@ -93,7 +93,8 @@ object AiRepository {
                         "user",
                         buildChapterUserMessage(bookName, chapterTitle, clipped, truncated)
                     )
-                )
+                ),
+                reasoningEffort = AiReasoningEffort.NONE
             )
             AiProtocol.parseChapterSummary(raw).toDisplayText()
         } else {
@@ -113,7 +114,8 @@ object AiRepository {
                                 append(chunk)
                             }
                         )
-                    )
+                    ),
+                    reasoningEffort = AiReasoningEffort.NONE
                 ).trim()
             }
             val merged = partialSummaries.mapIndexed { index, summary ->
@@ -127,7 +129,8 @@ object AiRepository {
                         "user",
                         "书名：$bookName\n章节：$chapterTitle\n\n$merged"
                     )
-                )
+                ),
+                reasoningEffort = AiReasoningEffort.NONE
             )
             AiProtocol.parseChapterSummary(raw).toDisplayText()
         }
@@ -201,7 +204,12 @@ object AiRepository {
                     "user",
                     "书名：$bookName\n章节：$chapterTitle\n\n选中文字：\n$text"
                 )
-            )
+            ),
+            reasoningEffort = if (mode == AiSelectionMode.SUMMARIZE) {
+                AiReasoningEffort.NONE
+            } else {
+                AiReasoningEffort.DEFAULT
+            }
         ).trim()
         if (raw.isBlank()) {
             throw AiRequestException("模型没有返回内容，请重新生成。")

@@ -23,6 +23,7 @@ import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
 import io.legado.app.BuildConfig
 import io.legado.app.R
 import io.legado.app.ai.AiConfigStore
+import io.legado.app.ai.AiChapterTextLoader
 import io.legado.app.ai.AiSelectionMode
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
@@ -957,24 +958,33 @@ class ReadBookActivity : BaseReadBookActivity(),
             .show()
     }
 
-    private fun showAiChapterSummary() {
+    override fun showAiChapterSummary() {
         ensureAiConfigured {
             val book = ReadBook.book
             if (book == null) {
                 toastOnUi(R.string.ai_chapter_unavailable)
                 return@ensureAiConfigured
             }
-            val chapter = ReadBook.curTextChapter
-            if (chapter == null || chapter.getContent().isBlank()) {
-                toastOnUi(R.string.ai_chapter_unavailable)
-                return@ensureAiConfigured
+            val startIndex = ReadBook.curTextChapter?.chapter?.index
+                ?: ReadBook.durChapterIndex
+            lifecycleScope.launch {
+                val target = runCatching {
+                    AiChapterTextLoader.findReadableChapter(book.bookUrl, startIndex)
+                }.getOrNull()
+                if (target == null) {
+                    toastOnUi(R.string.ai_chapter_no_readable)
+                    return@launch
+                }
+                if (target.index != startIndex) {
+                    toastOnUi(getString(R.string.ai_chapter_summary_skip_notice, target.title))
+                }
+                AiResultDialog.newChapterSummary(
+                    bookUrl = book.bookUrl,
+                    bookName = book.name,
+                    chapterIndex = target.index,
+                    chapterTitle = target.title
+                ).show(supportFragmentManager, "AiResultDialog")
             }
-            AiResultDialog.newChapterSummary(
-                bookUrl = book.bookUrl,
-                bookName = book.name,
-                chapterIndex = chapter.chapter.index,
-                chapterTitle = chapter.title
-            ).show(supportFragmentManager, "AiResultDialog")
         }
     }
 
@@ -987,7 +997,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         )
     }
 
-    override fun openAiChat() {
+    private fun openAiChat() {
         val book = ReadBook.book ?: return
         startActivity(
             Intent(this, AiChatActivity::class.java)

@@ -12,18 +12,23 @@ AI 阅读助手在 `legado-E` 的原生 Android 客户端内实现，不嵌入�
 - 按已读进度逐章整理的 AI 追赶任务，支持暂停、继续、失败重试和跳过无正文章节。
 - 人物关系图谱和文字关系列表。
 - 多轮自由对话；对话按书保存在本机。
-- 阅读菜单底栏的 AI 快捷入口，点按打开结构化记忆，长按打开自由对话。
+- 阅读菜单底栏的 AI 快捷入口：点按总结本章，长按打开结构化记忆；自由对话从右上角菜单和记忆页进入。
 - 记忆页顶部固定的快速跳转目录，以及按字段分行的清晰展示格式。
+- 阅读检查点：把当前段冻结为历史分段，之后只整理最后一个检查点到当前位置的内容。
+- 章节摘要和划词总结使用 `reasoning_effort: "none"`，结构化记忆追赶使用 `"low"`；兼容服务拒绝该字段时自动去掉重试。
+- 读取 TXT/EPUB 正文时跳过封面、目录、卷名等空页，并从真实章节读取摘要所需正文；本地 TXT 支持 `===第一章 …===` 等包裹标题的兜底规则。
 
 所有自动整理和对话上下文都只涉及已读范围：AI 追赶的目标章是当前阅读章节，对话包含结构化记忆、当前已读章节节选和最近对话。应用不会主动把阅读进度之后的章节发给模型。模型输出可能错误或遗漏，记忆和回答都应视为辅助信息，不是原文。
 
 ## 数据库与数据模型
 
-数据库版本为 91。`AppDatabase` 声明 `AutoMigration(from = 90, to = 91)`，并提交了 `app/schemas/io.legado.app.data.AppDatabase/91.json`。升级安装保留已有书籍、阅读进度和 `ai_cache` 数据。新增三张表：
+数据库版本为 92。`AppDatabase` 声明 `AutoMigration(from = 90, to = 91)` 和 `AutoMigration(from = 91, to = 92)`，并提交了 `app/schemas/io.legado.app.data.AppDatabase/91.json`、`92.json`。升级安装保留已有书籍、阅读进度、`ai_cache` 和已有记忆数据。数据库 91 引入三张 AI 表：
 
-- `ai_book_memory`（`AiBookMemory`）：每本书一行，保存 `memoryJson`、`processedChapterIndex`、`processedChapterTitle`、`updatedAt`、`model`。
+- `ai_book_memory`（`AiBookMemory`）：每本书一行，保存当前活动分段的 `memoryJson`、`startChapterIndex`（92 新增，默认 0）、`processedChapterIndex`、`processedChapterTitle`、`updatedAt`、`model`。
 - `ai_catchup_state`（`AiCatchupState`）：每本书一行，保存 `runId`、`status`（`idle/running/paused/completed/failed`）、起止章节、下一个待处理章节、完成数、总数、跳过数、`lastError`、`updatedAt`。
 - `ai_chat_messages`（`AiChatEntity`）：按 `bookUrl` 索引的对话消息，包含 `role`、`content`、`createdAt`。
+
+数据库 92 新增 `ai_memory_checkpoints`（`AiMemoryCheckpoint`），每一行是已冻结的历史分段：`id`、`bookUrl`、`startChapterIndex`、`endChapterIndex`、`endChapterTitle`、`memoryJson`、`createdAt`、`model`。`AiMemoryCheckpointDao` 按 `bookUrl` 读取，按结束章节倒序返回；`resetMemoryAndChat` 会删除本书的检查点。
 
 `memoryJson` 对应 `AiMemoryDocument`：
 
@@ -53,20 +58,28 @@ keyFacts[]
 1. `AiSettingsActivity` 读取或保存模型配置。
 2. 阅读器把当前章节或选中文字传给 `AiResultDialog`。
 3. `AiRepository` 生成缓存键；命中时直接读取 Room 的 `ai_cache`。
-4. 未命中时 `AiClient` 向完整接口地址发送 `POST` 请求，请求体包含 `model`、`messages` 和 `stream=false`。
+4. 未命中时 `AiClient` 向完整接口地址发送 `POST` 请求，请求体包含 `model`、`messages` 和 `stream=false`；章节总结和划词总结额外发送 `reasoning_effort:"none"`，结构化追赶发送 `"low"`，其余请求不发送该字段。
 5. `AiProtocol` 提取文本、解析章节摘要 JSON 或错误信息。
 6. 成功结果写入 `ai_cache` 并显示。
+
+### 章节正文读取、EPUB 与 TXT 兼容
+
+- `ReadBookActivity.showAiChapterSummary()` 不再要求 `ReadBook.curTextChapter.getContent()` 非空。`AiChapterTextLoader.findReadableChapter(bookUrl, startIndex)` 会按章节序号读取 `BookHelp` 正文（在线书无缓存时回退 `WebBook`），再用 `ContentProcessor` 取出不含标题的展示文本。
+- `AiMemoryRepository.loadChapterText` 会拒绝空白、只有图片、正文与章节标题完全相同的卷名页，以及标题为 `cover`、`目录`、`contents`、`版权` 等导航页的章节。当前页不可读时，摘要流程向后最多扫描 20 章，找到最近的可读章节后提示“已改为总结《…》”；因此 EPUB 封面页会落到《序》，卷名空页会落到《第一章 旧土》。
+- `TxtTocSupport.wrappedChapterRule` 是 `===第一章 旧土===`、`===新篇 第1章 …===`、`===终篇 73章 …===`、`===番外…===` 一类标题的兜底规则，匹配 `===` 包裹的标题并排除“感谢大家”“请假”等作者话；替换脚本会去掉首尾 `=` 与空白。
+- `TextFile.getTocRule` 把兜底规则放在候选规则列表最前。旧书已缓存的 `tocUrl` 若明显不如兜底规则，`TextFile.upgradeCachedWrappedToc` 会在刷新目录时替换；`ReadBookViewModel` 还会通过 `TextFile.shouldRefreshCachedToc` 在打开本地 TXT 时做一次轻量比较并自动重建，旧书不需要手动删除。
+- `AiResultDialog.currentChapterText()` 只在当前 `TextChapter` 正好是目标章节且内容非空时复用它，否则按 `bookUrl + chapterIndex` 走上述直接读取，因此自动跳过的目标章节也能加载。
 
 ### 阅读页 AI 入口与记忆页快速跳转
 
 - 阅读菜单底栏由 `view_read_menu.xml` 和 `ReadMenu.kt` 驱动，现在与目录、听书、界面、设置并列显示“AI”按钮。
-- 点按底栏 AI 调用 `ReadMenu.CallBack.openAiMemory()`，打开当前书的 `AiMemoryActivity`；长按调用 `openAiChat()`，打开当前书的 `AiChatActivity`。底栏菜单先播放入场动画，事件触发时先收起菜单，再启动对应页面。
-- 原有的阅读页右上角“AI 总结本章”“AI 阅读记忆”“和 AI 聊这本书”继续保留，底栏入口是补充入口，不替代原菜单。
+- 单点底栏 AI 调用 `ReadMenu.CallBack.showAiChapterSummary()`，执行与右上角“AI 总结本章”相同的 `ReadBookActivity.showAiChapterSummary()`；长按调用 `openAiMemory()`，打开当前书的 `AiMemoryActivity`。底栏按钮的 `contentDescription` 为“AI 总结本章。长按打开结构化阅读记忆”。
+- 原有的阅读页右上角“AI 总结本章”“AI 阅读记忆”“和 AI 聊这本书”继续保留；自由对话从右上角和记忆页进入，底栏单击不再直接打开记忆页。
 - 记忆页标题下方放置 `HorizontalScrollView`，包含“进度、概述、事实、人物、关系、地点”六个固定按钮。点击按钮时，根据目标标题在滚动内容中的位置调用 `smoothScrollTo`，并扣除 8dp 的呼吸空间。
 
 ### AI 追赶
 
-1. 点按阅读菜单底栏“AI”或从右上角菜单选择“AI 阅读记忆”打开 `AiMemoryActivity`。开始追赶前先确认模型已配置。
+1. 长按阅读菜单底栏“AI”或从右上角菜单选择“AI 阅读记忆”打开 `AiMemoryActivity`。开始追赶前先确认模型已配置。
 2. 用户确认后，`AiCatchupManager.start` 读取本书、章节目录和已有记忆。起点是 `processedChapterIndex + 1`，目标是 `book.durChapterIndex` 限制在目录最后一项之内；两者之间的章节数显示在确认对话框中。
 3. 状态先写入 `ai_catchup_state`（`runId` 为本次启动时间），再用 `WorkManager` 的唯一工作名 `legado-ai-catchup-<hash(bookUrl)>` 入队 `AiCatchupWorker`。已有同书任务会被替换，旧 worker 的 `runId` 不再匹配，不能覆盖新状态。
 4. Worker 尝试用 `setForeground` 显示“AI 追赶”通知，然后执行 `AiCatchupRunner.run`。应用清单为 WorkManager 的 `SystemForegroundService` 声明了 `dataSync` 前台服务类型，适配 Android 14+。
@@ -80,6 +93,14 @@ keyFacts[]
 
 `AiCatchupManager` 没有为任务添加网络约束。模拟器中网络显示“已连接但未验证”时，WorkManager 的网络约束会把任务一直挂起；当前实现直接执行任务，由实际请求失败来呈现错误并允许重试。
 
+### 阅读检查点分段
+
+- `ai_book_memory` 中的 `memoryJson` 表示**当前活动分段**，从 `startChapterIndex` 开始。`ai_memory_checkpoints` 中的每一行是一个冻结的历史分段，范围 `[startChapterIndex, endChapterIndex]`，保存创建当时的 `memoryJson`。
+- `AiMemoryRepository.createCheckpoint(book, active, chapter)` 先校验 `active.processedChapterIndex == chapter.index` 且当前段至少处理过一章，然后在 `appDb.withTransaction` 中原子完成：插入历史分段（`endChapterIndex = chapter.index`）、把当前记忆 JSON 重置为空文档、`startChapterIndex = chapter.index + 1`、`processedChapterIndex = chapter.index`、清空 `processedChapterTitle`，并删除本书 `ai_catchup_state`。
+- 因此检查点之后的活动分段从“检查点的下一章”开始；之后的追赶仍走同一 `processedChapterIndex + 1` 逻辑，只把新增章节并入当前分段，不会读写旧分段。历史分段不再重新分析。
+- 记忆页的 `tv_segment_scope` 显示“当前段：第 X 章至第 Y 章”“当前段：从第 X 章开始，尚未整理”或“历史分段：第 X 章至第 Y 章”；`btn_segments` 打开单选列表（当前段 + 历史分段），选择历史分段后显示该分段的概述、人物、关系、地点和关键事实，隐藏追赶卡片并显示“返回当前段”。
+- “添加检查点”要求当前段已追上 `book.durChapterIndex`。未追上时弹出“请先追赶已读章节”并提供“去追赶”；追赶进行中不允许添加；当前段尚无内容或已整理到更后面的章节时会分别提示，不在错误位置切分。
+
 ### 结构化记忆提示词与展示
 
 `AiMemoryRepository` 的系统提示词要求模型在保持 JSON 增量输出的同时，优先保证记忆的可读性：
@@ -90,7 +111,7 @@ keyFacts[]
 - 地点只列本章直接出现且对情节有作用的地点；`parent` 只在上级地点明确时填写。
 - `keyFacts` 只写未被概述充分表达、今后值得记住的短事实，通常 0～4 条，不重复概述、人物简介或关系说明。
 - 人名、地名和关系称谓保持前后一致，别名放进 `aliases`，关系端点和人物字段使用最常用的正式姓名。
-- 没有变化的数据不要重复输出；没有内容的数组返回空数组，不为了凑数输出。`summary` 始终返回更新后的整书已读概述。
+- 没有变化的数据不要重复输出；没有内容的数组返回空数组，不为了凑数输出。`summary` 始终返回更新后的**当前分段**已读概述；提示词明确说明已有记忆只覆盖当前检查点分段内的已读章节，不得扩写成整本书的概述。
 
 `AiMemoryFormatter` 负责记忆页的展示格式：
 
@@ -103,10 +124,10 @@ keyFacts[]
 
 ### 自由对话
 
-1. 对话页可从阅读菜单底栏长按 AI、右上角菜单或记忆页进入，按 `bookUrl` 加载 `ai_chat_messages`。
+1. 对话页可从右上角菜单或记忆页进入，按 `bookUrl` 加载 `ai_chat_messages`。
 2. 用户发送消息时，先把用户消息写入数据库并刷新界面，再构造系统上下文：
    - 书名、作者、当前阅读章节和阅读进度；
-   - 结构化阅读记忆的 JSON（并标明已整理到第几章）；
+   - 当前活动分段的结构化阅读记忆 JSON（并标明已整理到第几章；历史分段不会自动带入对话）；
    - 当前已读章节节选，最多 6000 字。
 3. `AiContextBuilder` 把对话历史限制为最近 12 条，每条最多 6000 字，并合并连续同角色消息。系统上下文始终作为第一条系统消息，不来自用户历史。
 4. `AiChatRepository.sendMessage` 调用 `AiClient.chat`；成功后把助手消息写入数据库并刷新页面。失败时用户消息保留，界面显示错误，可再次提问。
@@ -121,21 +142,23 @@ keyFacts[]
 
 - `app/src/main/java/io/legado/app/ai/AiConfigStore.kt`、`AiSecretStore.kt`：模型配置与 AES-256-GCM 密钥存储。
 - `AiProtocol.kt`、`AiClient.kt`、`AiRepository.kt`、`AiTextChunker.kt`：协议、请求、摘要缓存和分段。
+- `AiChapterTextLoader.kt`：按章节直接读取摘要正文、跳过导航/空页并向下一章查找。
 - `AiMemoryModels.kt`、`AiMemoryCodec.kt`、`AiMemoryMerger.kt`、`AiMemoryFormatter.kt`、`AiTextSanitizer.kt`：记忆结构、JSON、合并规则、展示格式和正文净化。
-- `AiMemoryRepository.kt`：章节正文读取、增量整理、标记跳过和重置数据。
+- `AiMemoryRepository.kt`：章节正文读取、增量整理、标记跳过、检查点创建和重置数据。
 - `AiCatchupManager.kt`、`AiCatchupRunner.kt`、`AiCatchupWorker.kt`、`AiCatchupNotifications.kt`：WorkManager 追赶、断点状态、前台通知与条件更新。
 - `AiContextBuilder.kt`、`AiChatRepository.kt`：对话上下文、历史裁剪和请求。
 - `ui/ai/AiSettingsActivity.kt`、`AiResultDialog.kt`：第一阶段设置和结果对话框。
 - `ui/ai/AiMemoryActivity.kt`、`RelationshipGraphView.kt`、`AiChatActivity.kt`：记忆页、关系图和对话页。
 - `ui/ai/AiUiDialogs.kt`：未配置时的统一提示。
-- `data/entities/AiCache.kt`、`AiBookMemory.kt`、`AiCatchupState.kt`、`AiChatEntity.kt` 及对应 DAO。
-- `AppDatabase.kt`：数据库版本 91 和迁移声明。
+- `model/localBook/TxtTocSupport.kt`、`TextFile.kt`：TXT 等号包裹标题规则、旧目录缓存自动比较与修复。
+- `data/entities/AiCache.kt`、`AiBookMemory.kt`、`AiCatchupState.kt`、`AiChatEntity.kt`、`AiMemoryCheckpoint.kt` 及对应 DAO。
+- `AppDatabase.kt`：数据库版本 92 和 90→91→92 迁移声明。
 - `ReadBookActivity.kt`、`ReadMenu.kt`、`res/menu/book_read.xml`、`res/layout/view_read_menu.xml`：阅读页右上角菜单和底栏 AI 入口。
 
 ## 缓存与数据管理
 
 - 章节摘要和划词结果使用 `ai_cache`；键由书籍地址、章节序号、模型名称、正文或选中文字决定。
-- 结构化记忆、追赶状态和对话分别有独立表；重置本书记忆时删除三张表里的本书数据并取消任务，但不清除 `ai_cache`。
+- 当前活动记忆、检查点/历史分段、追赶状态和对话分别有独立表；重置本书记忆时删除 `ai_book_memory`、`ai_memory_checkpoints`、`ai_catchup_state`、`ai_chat_messages` 中本书数据并取消任务，但不清除 `ai_cache`。
 - 清空对话只删除本书对话。设置页的“清除 AI 缓存”只清除章节摘要和划词缓存。
 - 对话历史不参与模型缓存；每次发送都重新构造已读上下文。
 - AI 数据目前只保存在本机应用数据库，不进入上游 WebDAV/云备份导出。
@@ -146,7 +169,7 @@ keyFacts[]
 - 跳过章节不调用模型。没有自动追赶：阅读到新章节后需要用户再次在记忆页确认。
 - 单章记忆整理正文最多 18000 字；对话当前章节节选最多 6000 字。更长文本会被截断并在提示词中说明。
 - 对话最多携带最近 12 条历史，每条最多 6000 字；连续同角色消息会合并，以减少无效轮次。
-- 不内置 API Key，不提供共享模型额度。模型超时、HTTP 错误和 JSON 解析失败都会显示为错误，不自动无限重试。
+- 不内置 API Key，不提供共享模型额度。模型超时、HTTP 错误和 JSON 解析失败都会显示为错误，不自动无限重试。`AiClient.defaultHttpClient()` 的连接/读取/写入/整次调用超时分别为 20/300/120/600 秒；因思考强度字段被 400/422 拒绝时只做一次“去掉字段”的兼容重试。
 - 当前没有流式输出。
 
 ## 隐私
@@ -159,28 +182,26 @@ keyFacts[]
 
 ## 测试与验证
 
-单元测试共 30 个，其中 AI 测试 22 个。第二阶段新增 7 个 AI 测试（`AiMemoryTest` 5 个、`AiContextBuilderTest` 2 个）；本轮第三阶段再新增 2 个，分别验证新的提示词要点和记忆展示格式：
+单元测试共 33 个，其中 AI 测试 24 个。本轮新增 3 个：协议层 `reasoning_effort` 字段、`AiClient` 请求体实际携带该字段、TXT 等号包裹标题的匹配与作者话排除。主要测试类：
 
-- `AiProtocolTest`：请求体、响应文本、服务错误、摘要 JSON、缓存键。
+- `AiProtocolTest`：请求体、思考强度、响应文本、服务错误、摘要 JSON、划词 JSON、缓存键。
 - `AiTextChunkerTest`：短文本、长文本分段和分段上限。
-- `AiClientTest`：本机一次性 HTTP 服务，覆盖 Authorization、请求体、响应和 401 映射。
+- `AiClientTest`：本机一次性 HTTP 服务，覆盖 Authorization、请求体、思考强度、响应和 401 映射。
 - `AiMemoryTest`：JSON 往返、非法/空更新、人物别名与首次章节、关系合并、未知关系端点补齐、概述保留、事实去重、HTML 清理、提示词要点的简洁性与范围、人物关系地点的分项排版。
 - `AiContextBuilderTest`：已读上下文、当前章节省略标记、历史裁剪和连续用户消息合并。
+- `TxtTocSupportTest`：`===第一章 …===`、`新篇/终篇/番外` 等标题能识别，作者话不会误匹配。
 
-2026-12-19 在 Android 16（API 36）x86_64 模拟器中的实测：
+2026-12-20 在 Android 16（API 36）x86_64 模拟器中的实测：
 
-- 从上一版本升级安装，数据库自动迁移 90→91，原有书籍、阅读进度、AI 缓存和加密配置保留。
-- 导入单章 TXT 和三章长 TXT。三章书进度到第 3 章后发起追赶，确认框显示 1–3 章共 3 章；完成后 UI 显示“已整理至：第 3 章”，3 次模型请求，合并后的总结、事实、人物别名、关系与地点正确显示。
-- 关系图绘制出 3 个节点和 2 条连线；图下方有对应的文字关系列表。
-- 已测暂停、继续、完成状态；修复 Android 16 前台服务类型声明后，干净追赶未崩溃。
-- 两轮对话分别发送 2 条和 4 条消息给模型（含系统消息），界面显示两轮问答；强杀进程后记录仍在；清空对话后为空，结构化记忆仍在。
-- 阅读页溢出菜单显示“AI 总结本章”“AI 阅读记忆”“和 AI 聊这本书”，从菜单能打开正确书籍的记忆页和对话页。
-- 第三阶段安装新包后，阅读页底栏同时显示目录、AI、听书、界面、设置五个入口。点按 AI 打开三章测试书的阅读记忆页，长按 AI 打开该书的对话页，两个行为均通过模拟器实测。
-- 记忆页顶部六个快速跳转按钮均能滚动到对应区块；“人物”页按身份、别名、状态、简介分行显示，“人物关系”页按关系和说明分行显示，“地点”页按类型、上级地点、说明分行显示。
-- 重置并重新追赶三章测试书时，模拟模型服务收到 3 次新的整理请求，返回结果正常合并并显示。提示词的新规则已由单元测试检查，运行时也确认未破坏三章追赶链路。
+- 从数据库 91 升级安装到 92，原有书籍、阅读进度、`ai_cache` 与已有记忆保留；新表 `ai_memory_checkpoints` 和 `ai_book_memory.startChapterIndex` 自动出现。
+- 真实 TXT《深空彼岸》原先缓存错误规则、拆成 1616 章；升级后打开旧书自动重建为 1429 章，前几章标题为“前言、第一章 旧土、第二章 韶华易逝”。真实 EPUB《深空彼岸》从封面页执行摘要，模型回显标题“序”；从卷名空页执行摘要，回显标题“第一章 旧土”，不再提示章节为空。
+- 模拟模型服务日志确认摘要请求的 `reasoningEffort` 为 `"none"`，结构化追赶请求为 `"low"`。
+- 六章测试书：进度第 3 章追赶 1～3 章后创建检查点，界面显示当前段从第 4 章开始尚未整理；进度到第 6 章后仅追赶 4～6 章，再创建检查点，分段列表显示当前段第 7 章起、历史 4～6 章、历史 1～3 章；选择历史 1～3 章显示该段记忆并隐藏追赶卡片。数据库中当前段 `start=6, processed=5` 为空文档，历史范围为 0～2 与 3～5，记忆 JSON 独立。
+- 阅读页底栏 AI 单击摘要、长按打开记忆页均通过测试，按钮描述和单击行为已更新。
+- 此前阶段已验证的 AI 设置、连接测试、章节摘要缓存/重新生成、划词处理、记忆快速跳转、分项排版、人物关系图、对话上下文与持久化、暂停/继续/失败重试、WorkManager 前台通知继续保留。
 - 模拟器运行时通过 `adb reverse` 连接本机模拟模型服务，未调用真实第三方模型。真实模型的输出质量和费用取决于用户配置的服务。
 
-构建验证使用 JDK 17、Gradle 8.14.4、Android SDK 36。`apksigner verify --verbose` 通过，APK 使用 Android Debug 证书，v1/v2 签名有效。
+构建验证使用 JDK 17、Gradle 8.14.4、Android SDK 36。最终 APK 使用 Android Debug 证书，签名校验通过。
 
 ## 后续路线
 

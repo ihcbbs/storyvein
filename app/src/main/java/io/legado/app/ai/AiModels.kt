@@ -20,6 +20,12 @@ data class AiChatMessage(
     val content: String
 )
 
+enum class AiReasoningEffort(val requestValue: String?) {
+    DEFAULT(null),
+    NONE("none"),
+    LOW("low")
+}
+
 data class AiResult(
     val text: String,
     val fromCache: Boolean,

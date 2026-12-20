@@ -111,6 +111,7 @@ class AiMemoryTest {
         assertTrue(prompt.contains("通常 0～4 条"))
         assertTrue(prompt.contains("不要为了凑数输出"))
         assertTrue(prompt.contains("更新后的已读剧情概述"))
+        assertTrue(prompt.contains("当前分段"))
     }
 
     @Test

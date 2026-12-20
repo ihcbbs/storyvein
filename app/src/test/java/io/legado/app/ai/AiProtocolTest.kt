@@ -27,6 +27,24 @@ class AiProtocolTest {
     }
 
     @Test
+    fun addsReasoningEffortOnlyWhenRequested() {
+        val config = AiConfig(endpoint = "https://example.test/v1/chat/completions", model = "reader-model")
+        val messages = listOf(AiChatMessage("user", "hello"))
+        val defaultBody = JsonParser.parseString(
+            AiProtocol.buildChatBody(config, messages)
+        ).asJsonObject
+        assertTrue(!defaultBody.has("reasoning_effort"))
+        val noneBody = JsonParser.parseString(
+            AiProtocol.buildChatBody(config, messages, AiReasoningEffort.NONE)
+        ).asJsonObject
+        assertEquals("none", noneBody.get("reasoning_effort").asString)
+        val lowBody = JsonParser.parseString(
+            AiProtocol.buildChatBody(config, messages, AiReasoningEffort.LOW)
+        ).asJsonObject
+        assertEquals("low", lowBody.get("reasoning_effort").asString)
+    }
+
+    @Test
     fun extractsTextFromStringAndContentParts() {
         val asString = """
             {"choices":[{"message":{"role":"assistant","content":"  摘要  "}}]}

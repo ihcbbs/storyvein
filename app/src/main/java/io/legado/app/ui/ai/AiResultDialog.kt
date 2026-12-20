@@ -8,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.ai.AiConfigException
 import io.legado.app.ai.AiConfigStore
+import io.legado.app.ai.AiChapterTextLoader
 import io.legado.app.ai.AiRepository
 import io.legado.app.ai.AiRequestException
 import io.legado.app.ai.AiResult
@@ -123,12 +124,15 @@ class AiResultDialog : BaseDialogFragment(R.layout.dialog_ai_result) {
         else -> R.string.ai_loading
     }
 
-    private fun currentChapterText(): String? {
-        val book = ReadBook.book ?: return null
-        val chapter = ReadBook.curTextChapter ?: return null
-        if (book.bookUrl != arguments?.getString(ARG_BOOK_URL)) return null
-        if (chapter.chapter.index != arguments?.getInt(ARG_CHAPTER_INDEX)) return null
-        return chapter.getContent().trim().takeIf { it.isNotEmpty() }
+    private suspend fun currentChapterText(): String? {
+        val bookUrl = arguments?.getString(ARG_BOOK_URL).orEmpty()
+        val chapterIndex = arguments?.getInt(ARG_CHAPTER_INDEX) ?: 0
+        val currentChapter = ReadBook.curTextChapter
+        if (ReadBook.book?.bookUrl == bookUrl && currentChapter?.chapter?.index == chapterIndex) {
+            val currentText = currentChapter.getContent().trim()
+            if (currentText.isNotEmpty()) return currentText
+        }
+        return AiChapterTextLoader.loadForSummary(bookUrl, chapterIndex)
     }
 
     private fun copyResult() {

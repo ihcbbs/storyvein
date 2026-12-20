@@ -13,6 +13,7 @@ import io.legado.app.data.dao.AiCacheDao
 import io.legado.app.data.dao.AiBookMemoryDao
 import io.legado.app.data.dao.AiCatchupStateDao
 import io.legado.app.data.dao.AiChatMessageDao
+import io.legado.app.data.dao.AiMemoryCheckpointDao
 import io.legado.app.data.dao.BookChapterDao
 import io.legado.app.data.dao.BookDao
 import io.legado.app.data.dao.BookGroupDao
@@ -39,6 +40,7 @@ import io.legado.app.data.entities.AiBookMemory
 import io.legado.app.data.entities.AiCache
 import io.legado.app.data.entities.AiCatchupState
 import io.legado.app.data.entities.AiChatEntity
+import io.legado.app.data.entities.AiMemoryCheckpoint
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
@@ -75,14 +77,15 @@ val appDb by lazy {
 }
 
 @Database(
-    version = 91,
+    version = 92,
     exportSchema = true,
     entities = [Book::class, BookGroup::class, BookSource::class, BookChapter::class,
         ReplaceRule::class, SearchBook::class, SearchKeyword::class, Cookie::class,
         RssSource::class, Bookmark::class, RssArticle::class, RssReadRecord::class,
         RssStar::class, TxtTocRule::class, ReadRecord::class, HttpTTS::class, Cache::class,
         RuleSub::class, DictRule::class, KeyboardAssist::class, Server::class, AiCache::class,
-        AiBookMemory::class, AiCatchupState::class, AiChatEntity::class],
+        AiBookMemory::class, AiCatchupState::class, AiChatEntity::class,
+        AiMemoryCheckpoint::class],
     views = [BookSourcePart::class],
     autoMigrations = [
         AutoMigration(from = 43, to = 44),
@@ -132,7 +135,8 @@ val appDb by lazy {
         AutoMigration(from = 87, to = 88),
         AutoMigration(from = 88, to = 89),
         AutoMigration(from = 89, to = 90),
-        AutoMigration(from = 90, to = 91)
+        AutoMigration(from = 90, to = 91),
+        AutoMigration(from = 91, to = 92)
     ]
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -162,6 +166,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract val aiBookMemoryDao: AiBookMemoryDao
     abstract val aiCatchupStateDao: AiCatchupStateDao
     abstract val aiChatMessageDao: AiChatMessageDao
+    abstract val aiMemoryCheckpointDao: AiMemoryCheckpointDao
 
     companion object {
 

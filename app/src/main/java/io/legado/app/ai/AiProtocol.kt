@@ -10,7 +10,11 @@ import com.google.gson.JsonParser
  */
 object AiProtocol {
 
-    fun buildChatBody(config: AiConfig, messages: List<AiChatMessage>): String {
+    fun buildChatBody(
+        config: AiConfig,
+        messages: List<AiChatMessage>,
+        reasoningEffort: AiReasoningEffort = AiReasoningEffort.DEFAULT
+    ): String {
         val root = JsonObject()
         root.addProperty("model", config.model)
         root.addProperty("stream", false)
@@ -27,6 +31,7 @@ object AiProtocol {
                 }
             }
         )
+        reasoningEffort.requestValue?.let { root.addProperty("reasoning_effort", it) }
         return root.toString()
     }
 

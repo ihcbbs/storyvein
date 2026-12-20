@@ -589,15 +589,15 @@ class ReadMenu @JvmOverloads constructor(
                 callBack.showReadAloudDialog()
             }
         }
-        //AI 阅读助手：点按打开结构化阅读记忆，长按打开自由对话
+        //AI 阅读助手：点按总结本章，长按打开结构化阅读记忆
         llAi.onClick {
             runMenuOut {
-                callBack.openAiMemory()
+                callBack.showAiChapterSummary()
             }
         }
         llAi.onLongClick {
             runMenuOut {
-                callBack.openAiChat()
+                callBack.openAiMemory()
             }
         }
         //界面
@@ -699,8 +699,8 @@ class ReadMenu @JvmOverloads constructor(
         fun showReadAloudDialog()
         fun upSystemUiVisibility()
         fun onClickReadAloud()
+        fun showAiChapterSummary()
         fun openAiMemory()
-        fun openAiChat()
         fun showHelp()
         fun showLogin()
         fun payAction()

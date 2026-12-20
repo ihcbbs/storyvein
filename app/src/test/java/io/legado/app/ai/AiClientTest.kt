@@ -43,6 +43,18 @@ class AiClientTest {
         }
     }
 
+    @Test
+    fun sendsReasoningEffortWhenRequested() = runBlocking {
+        TestHttpServer(200, """{"choices":[{"message":{"content":"摘要结果"}}]}""").use { server ->
+            AiClient().chat(
+                AiConfig(endpoint = server.endpoint, model = "demo"),
+                listOf(AiChatMessage("user", "hello")),
+                reasoningEffort = AiReasoningEffort.NONE
+            )
+            assertTrue(server.body.contains("\"reasoning_effort\":\"none\""))
+        }
+    }
+
     /**
      * 单元测试不访问外网，用 JDK 的 ServerSocket 提供一次性的本地 Chat Completions 响应。
      */

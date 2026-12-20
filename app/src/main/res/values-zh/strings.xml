@@ -1293,7 +1293,7 @@
     <!-- AI 阅读记忆、追赶与对话 -->
     <string name="ai_memory_title">AI 阅读记忆</string>
     <string name="ai_bottom_entry">AI</string>
-    <string name="ai_bottom_entry_desc">AI 阅读记忆。长按打开 AI 对话</string>
+    <string name="ai_bottom_entry_desc">AI 总结本章。长按打开结构化阅读记忆</string>
     <string name="ai_memory_nav_progress">进度</string>
     <string name="ai_memory_nav_summary">概述</string>
     <string name="ai_memory_nav_facts">事实</string>
@@ -1316,7 +1316,7 @@
     <string name="ai_memory_catchup_retry">重试追赶</string>
     <string name="ai_memory_catchup_pause">暂停追赶</string>
     <string name="ai_memory_catchup_done">已追上当前进度</string>
-    <string name="ai_memory_catchup_no_remaining">已经整理到当前阅读进度。</string>
+    <string name="ai_memory_catchup_no_remaining">当前段还没有待整理章节。</string>
     <string name="ai_memory_catchup_confirm_title">开始 AI 追赶</string>
     <string name="ai_memory_catchup_confirm_message">将按顺序整理第 %1$d 章到第 %2$d 章，共 %3$d 章已读内容；每章会调用模型整理结构化记忆。是否继续？</string>
     <string name="ai_memory_catchup_confirm">开始追赶</string>
@@ -1335,7 +1335,7 @@
     <string name="ai_memory_chat_button">和 AI 聊这本书</string>
     <string name="ai_memory_reset_button">重置本书记忆</string>
     <string name="ai_memory_reset_title">重置本书记忆</string>
-    <string name="ai_memory_reset_message">将删除本书的结构化记忆、追赶进度和对话记录，并停止正在进行的 AI 追赶。已生成的章节摘要缓存不会删除。此操作无法撤销，确定继续吗？</string>
+    <string name="ai_memory_reset_message">将删除本书的结构化记忆、检查点与全部分段记忆、追赶进度和对话记录，并停止正在进行的 AI 追赶。已生成的章节摘要缓存不会删除。此操作无法撤销，确定继续吗？</string>
     <string name="ai_memory_reset_confirm">重置</string>
     <string name="ai_memory_reset_done">本书记忆、追赶进度和对话记录已重置。</string>
     <string name="ai_memory_reset_failed">重置失败：%1$s</string>
@@ -1359,4 +1359,26 @@
     <string name="ai_catchup_notification_channel">AI 追赶</string>
     <string name="ai_catchup_notification_channel_desc">在后台整理已读章节的结构化记忆</string>
     <string name="ai_graph_empty">暂无人物关系图谱。完成 AI 追赶后会显示已读角色与关系。</string>
+    <string name="ai_chapter_summary_skip_notice">当前页没有可总结的正文，已改为总结《%1$s》。</string>
+    <string name="ai_chapter_no_readable">当前页没有可总结的正文，后面也没有找到可用章节。</string>
+    <string name="ai_memory_segment_current">当前段：第 %1$d 章至第 %2$d 章</string>
+    <string name="ai_memory_segment_current_empty">当前段：从第 %1$d 章开始，尚未整理</string>
+    <string name="ai_memory_segment_history">历史分段：第 %1$d 章至第 %2$d 章</string>
+    <string name="ai_memory_segments_button">分段（%1$d）</string>
+    <string name="ai_memory_segments_button_default">分段</string>
+    <string name="ai_memory_add_checkpoint">添加检查点</string>
+    <string name="ai_memory_return_current">返回当前段</string>
+    <string name="ai_memory_segments_title">选择分段</string>
+    <string name="ai_memory_segment_current_choice">当前段 · 第 %1$d 章起</string>
+    <string name="ai_memory_segment_history_choice">历史分段 · 第 %1$d 章至第 %2$d 章</string>
+    <string name="ai_memory_checkpoint_confirm_title">添加检查点</string>
+    <string name="ai_memory_checkpoint_confirm_message">将在第 %1$d 章之后创建检查点。\n\n第 %2$d 章至第 %1$d 章会保存为独立的历史分段；当前段会清空，并从第 %3$d 章开始重新整理。是否继续？</string>
+    <string name="ai_memory_checkpoint_confirm">创建检查点</string>
+    <string name="ai_memory_checkpoint_need_catchup">当前段还没有整理到当前阅读进度（第 %1$d 章）。请先追赶已读章节，再添加检查点。</string>
+    <string name="ai_memory_checkpoint_go">去追赶</string>
+    <string name="ai_memory_checkpoint_running">AI 追赶正在进行，请先暂停或等待完成后再添加检查点。</string>
+    <string name="ai_memory_checkpoint_behind">当前段的记忆已经整理到更后面的章节。请回到已整理到的章节后再添加检查点，或重置本书记忆后重新整理。</string>
+    <string name="ai_memory_checkpoint_added">检查点已创建，新的分段从第 %1$d 章开始。</string>
+    <string name="ai_memory_checkpoint_failed">创建检查点失败：%1$s</string>
+    <string name="ai_memory_checkpoint_empty_segment">当前段还没有已整理的内容，读完新的章节后再添加检查点。</string>
 </resources>

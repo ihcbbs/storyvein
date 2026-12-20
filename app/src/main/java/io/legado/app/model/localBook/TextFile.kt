@@ -57,6 +57,31 @@ class TextFile(private var book: Book) {
             textFile = null
         }
 
+        /**
+         * 打开本地 TXT 时用一次轻量比较，自动修复旧版本缓存了错误目录规则的书。
+         */
+        fun shouldRefreshCachedToc(book: Book): Boolean {
+            val current = book.tocUrl
+            if (current.isBlank()) return false
+            val currentRule = current.split(spaceChars, limit = 2)[0]
+            if (TxtTocSupport.isWrappedRule(currentRule)) return false
+            return runCatching {
+                LocalBook.getBookInputStream(book).use { bis ->
+                    val buffer = ByteArray(512000)
+                    val length = bis.read(buffer)
+                    if (length <= 0) return@use false
+                    val blockContent = String(buffer, 0, length, book.fileCharset())
+                    val fallbackCount = TxtTocSupport.countHeadings(
+                        TxtTocSupport.wrappedChapterRule.rule,
+                        blockContent
+                    )
+                    if (fallbackCount < 3) return@use false
+                    val currentCount = TxtTocSupport.countHeadings(currentRule, blockContent)
+                    fallbackCount > currentCount + 2
+                }
+            }.getOrDefault(false)
+        }
+
     }
 
     private val blank: Byte = 0x0a
@@ -101,6 +126,17 @@ class TextFile(private var book: Book) {
                     val blockContent = String(buffer, 0, length, charset)
                     val tocRule = getTocRule(blockContent)
                     book.tocUrl = tocRule?.let { it.rule + spaceChars + it.replacement } ?: ""
+                }
+            }
+        } else {
+            // 只读前 512KB 做一次比较，避免旧版本缓存了明显错误的 TXT 目录规则。
+            runCatching {
+                LocalBook.getBookInputStream(book).use { bis ->
+                    val buffer = ByteArray(bufferSize)
+                    val length = bis.read(buffer)
+                    if (length > 0) {
+                        upgradeCachedWrappedToc(String(buffer, 0, length, charset))
+                    }
                 }
             }
         }
@@ -495,7 +531,7 @@ class TextFile(private var book: Book) {
      * 获取合适的目录规则
      */
     private fun getTocRule(content: String): TxtTocRule? {
-        val rules = getTocRules() //.reversed() 改动num >= maxNum条件，不需要再反转
+        val rules = listOf(TxtTocSupport.wrappedChapterRule) + getTocRules()
         var maxNum = -1
         var mTocRule: TxtTocRule? = null
         for (tocRule in rules) {
@@ -604,6 +640,27 @@ class TextFile(private var book: Book) {
         }
         return rules
     }
+
+    /**
+     * 已缓存的 tocUrl 可能来自旧版本选错的规则。若 === 包裹标题明显更完整，
+     * 在下次章节列表刷新时自动改用兜底规则。
+     */
+    private fun upgradeCachedWrappedToc(blockContent: String): Boolean {
+        val current = book.tocUrl ?: return false
+        if (current.isBlank()) return false
+        val currentRule = current.split(spaceChars, limit = 2)[0]
+        if (TxtTocSupport.isWrappedRule(currentRule)) return false
+        val fallbackCount = TxtTocSupport.countHeadings(TxtTocSupport.wrappedChapterRule.rule, blockContent)
+        if (fallbackCount < 3) return false
+        val currentCount = TxtTocSupport.countHeadings(currentRule, blockContent)
+        if (fallbackCount > currentCount + overRuleCount) {
+            book.tocUrl = TxtTocSupport.wrappedChapterRule.rule +
+                spaceChars + TxtTocSupport.wrappedChapterRule.replacement
+            return true
+        }
+        return false
+    }
+
 
     private fun getWordCount(list: ArrayList<BookChapter>, book: Book) {
         if (!AppConfig.tocCountWords) {
